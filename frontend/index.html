@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <title>uConsole Hub</title>
+        <!-- iOS zooms the page into a field under 16px on focus; maximum-scale stops that and iOS still lets the user pinch-zoom.
+             Only there: on Android it would forbid the pinch. -->
+        <script>
+            if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+                document.querySelector('meta[name=viewport]').content += ', maximum-scale=1'
+            }
+        </script>
+        <!-- The theme before the first paint: the same key and rule as src/lib/theme.ts. -->
+        <script>
+            try {
+                var t = localStorage.getItem('hub.theme')
+                document.documentElement.dataset.theme =
+                    t === 'dark' || t === 'light'
+                        ? t
+                        : matchMedia('(prefers-color-scheme: dark)').matches
+                          ? 'dark'
+                          : 'light'
+            } catch (e) {}
+        </script>
+        <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <meta name="theme-color" content="#f7f6f2" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="uConsole" />
+    </head>
+    <body>
+        <!-- Shown while the scripts load (a second or two on the uConsole); React replaces it. -->
+        <style>
+            .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px;
+                    background: #f7f6f2; color: #706d67; font: 13px ui-monospace, Menlo, monospace; }
+            [data-theme='dark'] .boot { background: #171716; color: #8e8c85; }
+            .boot img { width: 48px; height: 48px; animation: boot 1.2s ease-in-out infinite alternate; }
+            @keyframes boot { from { opacity: 0.45; } to { opacity: 1; } }
+        </style>
+        <div id="root"><div class="boot"><img src="/icon.svg" alt="" />Loading…</div></div>
+        <script type="module" src="/src/main.tsx"></script>
+    </body>
+</html>
