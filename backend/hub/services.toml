@@ -1,0 +1,81 @@
+# Services the hub can start and stop. Only units listed here are allowed by the polkit rule
+# (regenerated on every deploy). Units listed here must be `disabled` at boot: the hub starts them.
+#
+# A service runs again after a reboot if it was running before: the hub remembers every Start and
+# Stop (/var/lib/uconsole-hub/services-wanted.json) and restores them once per boot.
+#
+# url:     link to the service UI; {host} is replaced with the host the browser used.
+#          A URL starting with "/" is a page of the hub itself.
+# uses:    exclusive hardware. Starting a service stops the others that use the same resource.
+# first_boot: runs when nothing is remembered yet (a new SD card).
+# restore:  false = never started at boot, whatever ran before (the web console: a shell with sudo).
+# hidden:  not listed on the Overview or the widget: something else of the hub runs it
+#          (the radio survey belongs to a track recording). Still counted when the dongle changes hands.
+# fallback: after a Start, holds its resource whenever nobody else does: paused while another
+#           service or a desktop app uses it, resumed after. Stop disarms it. Armed = remembered as running.
+
+[[service]]
+id = "meshtastic"
+name = "Mesh"
+# LoRa mesh node (SX1262) and the hub daemon that logs every packet. Chats, nodes, map and node settings are on the Mesh page.
+units = ["meshtasticd.service", "uconsole-mesh.service"]
+url = "/#/mesh"
+uses = ["lora"]
+first_boot = true
+
+[[service]]
+id = "noaa"
+name = "NOAA"
+# Listens to NOAA Weather Radio and decodes emergency alerts (SAME). Once started it pauses while ADS-B, the SDR receiver or a desktop SDR app use the dongle and resumes after.
+units = ["uconsole-noaa.service"]
+url = "/#/noaa"
+uses = ["rtlsdr"]
+fallback = true
+
+[[service]]
+id = "adsb"
+name = "ADS-B"
+# Aircraft on 1090 MHz: readsb decodes, the hub logs every aircraft, its track and every message. Map, history, messages and statistics are on the ADS-B page.
+units = ["readsb.service", "uconsole-adsb.service"]
+url = "/#/adsb"
+uses = ["rtlsdr"]
+
+[[service]]
+id = "sdr"
+name = "SDR"
+# The hub's own SDR receiver: waterfall, FM / AM / SSB audio in the browser, recordings. Started with the button on the SDR page; it stops by itself when the page is closed and no recording runs.
+units = ["uconsole-sdr.service"]
+url = "/#/sdr"
+uses = ["rtlsdr"]
+restore = false
+
+[[service]]
+id = "sensors"
+name = "Sensors"
+# Wireless sensors around: weather stations, thermometers, alarms, tire pressure (rtl_433). Logs every one it hears, on one frequency or several in turn. Readings and the log are on the Sensors page.
+units = ["uconsole-sensors.service"]
+url = "/#/sensors"
+uses = ["rtlsdr"]
+
+[[service]]
+id = "survey"
+name = "Radio survey"
+# Measures chosen bands along a track: noise floor, strongest signal, how busy. Starts and stops with a track recording when chosen in the track settings (Overview, Track card).
+units = ["uconsole-survey.service"]
+uses = ["rtlsdr"]
+hidden = true
+
+[[service]]
+id = "ollama"
+name = "Local AI"
+# Local LLM server (gemma3:1b). API on localhost:11434.
+units = ["ollama.service"]
+url = "/#/ai"
+
+[[service]]
+id = "console"
+name = "Web console"
+# Shell on the uConsole in the browser (Console page). Sessions keep running when the browser closes; stopping the service ends them. Off after a reboot.
+units = ["uconsole-console.socket", "uconsole-console.service"]
+url = "/#/console"
+restore = false
