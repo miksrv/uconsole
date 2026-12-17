@@ -1,0 +1,27 @@
+[Unit]
+Description=uConsole Hub (web control panel)
+Requires=uconsole-hub.socket
+After=network.target uconsole-hub.socket
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+EnvironmentFile=/etc/uconsole-hub/hub.env
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/uvicorn hub.main:app --fd 3 --no-access-log
+# Port 80 is opened by uconsole-hub.socket and passed in as fd 3
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+# mesh.db lives here (written by uconsole-mesh)
+StateDirectory=uconsole-hub
+# /run/uconsole-hub: flags that must not survive a reboot (NOAA armed)
+RuntimeDirectory=uconsole-hub
+RuntimeDirectoryPreserve=yes
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
