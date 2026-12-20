@@ -1,0 +1,12 @@
+[Unit]
+Description=uConsole Hub speaker volume (PipeWire of the desktop user)
+Requires=uconsole-audio.socket
+After=uconsole-audio.socket
+
+[Service]
+# @USER@ is replaced by deploy/install.sh with the desktop user: PipeWire runs in that user's session
+User=@USER@
+# XDG_RUNTIME_DIR is set by the daemon itself (/run/user/<its uid>): %U here would be 0 in systemd 252
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/usr/bin/python3 -m hub.audio_daemon
+# it leaves by itself after two idle minutes; the socket starts it again on the next request

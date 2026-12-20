@@ -1,0 +1,11 @@
+[Unit]
+Description=uConsole Hub speaker volume socket (only the hub may connect)
+
+[Socket]
+ListenStream=/run/uconsole-audio.sock
+SocketUser=root
+SocketGroup=uconsole-hub
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target
