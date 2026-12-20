@@ -1,0 +1,18 @@
+[Unit]
+Description=uConsole Hub Meshtastic logger (sole API client of meshtasticd)
+After=meshtasticd.service
+# stopped/started together with meshtasticd
+PartOf=meshtasticd.service
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.mesh_daemon
+StateDirectory=uconsole-hub
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=always
+RestartSec=5
