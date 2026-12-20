@@ -1,0 +1,9 @@
+[Unit]
+Description=uConsole Hub web console socket (only the hub may connect)
+
+[Socket]
+ListenStream=/run/uconsole-console.sock
+SocketUser=root
+SocketGroup=uconsole-hub
+SocketMode=0660
+# no [Install]: started from the hub, off after a reboot

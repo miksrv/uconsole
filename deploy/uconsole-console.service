@@ -1,0 +1,15 @@
+[Unit]
+Description=uConsole Hub web console (shell sessions of the desktop user)
+Requires=uconsole-console.socket
+After=uconsole-console.socket
+
+[Service]
+# @USER@ is replaced by deploy/install.sh with the desktop user
+User=@USER@
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/usr/bin/python3 -m hub.console_daemon
+# stopping the service ends every shell it started
+KillMode=control-group
+Restart=on-failure
+RestartSec=3
+# no [Install]: started from the hub, off after a reboot
