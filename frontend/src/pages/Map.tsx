@@ -1,0 +1,1323 @@
+/**
+ * The Map page: one MapView with every layer the hub has, and the tools around it.
+ *
+ * The map itself is in src/map (MapView, layers, geometry) and can be used by other pages. This
+ * file is the page: which basemap and layers are on, what a click does, drawing, and the panels.
+ */
+import type { Map as MapLibre, MapMouseEvent } from 'maplibre-gl'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import { Icon } from '../components/Icon'
+import { Badge, Button, Loading, useConfirm, useToast } from '../components/ui'
+import { lazyPage } from '../components/PageGuard'
+import { api, type Place, type Track, type TrackHeard } from '../lib/api'
+import { plural, shortAgo } from '../lib/format'
+import { useHub, useService } from '../lib/hub'
+import { MAP_PREFS_KEY, readPrefs, usePrefs } from '../lib/prefs'
+import { usePoll } from '../lib/usePoll'
+import { type Basemap, type Flavor, maplibregl } from '../map/engine'
+import { COLORS } from '../map/colors'
+import { type Bbox, boundsOf, boxOf, COORD_FORMATS, type CoordFormat, formatCoord, formatDistance, type LngLat } from '../map/geo'
+import { type CoverageBox, CoverageLayer, type FeatureKind, FeaturesLayer, HIT_LAYERS, LineLayer, NodesLayer, PositionLayer } from '../map/layers'
+import { MapPopup, MapView, usePointer } from '../map/MapView'
+import { DraftLayer, withoutLast } from '../map/draft'
+import { leavesOf } from '../map/cluster'
+import { ClusterPopup } from './map/ClusterPopup'
+import { DrawBar, type Tool } from './map/DrawBar'
+import { type LayerKey, LAYERS, LayersPanel } from './map/LayersPanel'
+import { OfflinePanel } from './map/OfflinePanel'
+import { PlacesPanel } from './map/PlacesPanel'
+import { InfoPopup, LocationPopup, type Origin, PlacePopup } from './map/Popups'
+import { LiveGpsControl } from '../map/LiveGpsControl'
+import { type MapWeather, WeatherLayer } from '../map/meshLayers'
+import { NodePopup } from './mesh/NodePopup'
+import { useAircraftWindow } from './adsb/aircraftContext'
+import { openFlight } from './sondes/util'
+import { flightMapHref, formatClimb, formatHeight, PHASE } from './sondes/util'
+
+// the aircraft layer and its icons load only while ADS-B runs and the layer is on
+const MapAircraft = lazyPage(() => import('./map/MapAircraft'))
+const MapSondes = lazyPage(() => import('./map/MapSondes'))
+import { weatherText } from './mesh/util'
+import { HEARD_SHOW, HeardLayers, HeardRows, type HeardPopupInfo, type HeardShow, heardPopup } from './map/TrackHeard'
+import { TracksPanel } from './map/TracksPanel'
+import { SensorPopup } from './map/SensorPopup'
+import { HEAT_SHOW, HeardHeatLayers, HeatRows, type HeatShow, thingPopup, thingRows, useHeardHeat } from './map/HeardHeat'
+import { HAZARD_SHOW, HazardLayers, hazardPlace, HazardPopup, HazardRows, type HazardShow, useHazardMap } from './map/Hazards'
+import { basemapList, fromInternet, pickBasemap } from './map/useBasemaps'
+import { TerrainLayer, type TerrainShow } from '../map/terrain'
+import { type SensorOnMap, SensorPlacesBar, SensorPlacesLayer, sensorBounds } from './map/SensorPlaces'
+import { useHashDetail, useSubPage } from '../lib/route'
+import { anchorOf, duration, KIND_LABEL, verticesOf } from './map/util'
+
+// what the user chose is kept in the browser: the map opens as it was left
+
+interface Prefs {
+    basemap?: string
+    flavor: Flavor
+    coords: CoordFormat
+    show: Record<LayerKey, boolean>
+    /** relief over the basemap (map/terrain.tsx): off until switched on */
+    relief: TerrainShow
+    /** the heat map of what was heard (pages/map/HeardHeat.tsx): off until switched on */
+    heat: HeatShow
+    /** weather alerts, earthquakes, wildfires (pages/map/Hazards.tsx): on */
+    hazards: HazardShow
+    view?: { center: LngLat; zoom: number }
+}
+
+const DEFAULTS: Prefs = {
+    flavor: 'auto',
+    coords: 'dd',
+    show: Object.fromEntries(LAYERS.map((l) => [l.key, true])) as Record<LayerKey, boolean>,
+    relief: { hillshade: false, contours: false, relief: false },
+    heat: HEAT_SHOW,
+    hazards: HAZARD_SHOW
+}
+
+/** A layer added after the choices were stored is on, like the rest. */
+const readMapPrefs = (): Prefs => {
+    const saved = readPrefs(MAP_PREFS_KEY, DEFAULTS)
+    return {
+        ...saved,
+        show: { ...DEFAULTS.show, ...saved.show },
+        relief: { ...DEFAULTS.relief, ...saved.relief },
+        heat: { ...DEFAULTS.heat, ...saved.heat },
+        hazards: { ...DEFAULTS.hazards, ...saved.hazards }
+    }
+}
+
+/** The line of the track being recorded is asked for again at most this often. */
+const LIVE_LINE_MS = 20000
+
+type Pane = 'layers' | 'places' | 'tracks' | 'offline'
+
+const PANES: Record<Pane, string> = {
+    layers: 'Map and layers',
+    places: 'Points, routes, areas',
+    tracks: 'Tracks',
+    offline: 'Offline maps'
+}
+
+type Popup =
+    | { kind: 'location'; at: LngLat }
+    | { kind: 'place'; at: LngLat; id: number }
+    | { kind: 'node' | 'aircraft' | 'sonde'; at: LngLat; props: Record<string, unknown> }
+    | { kind: 'track'; at: LngLat; live: boolean }
+    | { kind: 'heard'; at: LngLat; layer: string; index: number }
+    | { kind: 'thing'; at: LngLat; ids: number[] }
+    | { kind: 'hazard'; at: LngLat; ids: string[] }
+    /** several nodes or things heard on one spot (map/cluster.ts) */
+    | { kind: 'cluster'; at: LngLat; source: 'nodes' | 'heat-things'; cluster: number; count: number }
+
+/** What is under the pointer: a saved place, a mesh node, an aircraft or a track. */
+const hitAt = (map: MapLibre, e: Pick<MapMouseEvent, 'point' | 'lngLat'>): Popup | undefined => {
+    const layers = HIT_LAYERS.filter((id) => map.getLayer(id))
+    if (!layers.length) {
+        return undefined
+    }
+    const { x, y } = e.point
+    const found = map.queryRenderedFeatures(
+        [
+            [x - 7, y - 7],
+            [x + 7, y + 7]
+        ],
+        { layers }
+    )
+    // the most specific layer wins, whatever is drawn on top
+    const hit = found.sort((a, b) => HIT_LAYERS.indexOf(a.layer.id) - HIT_LAYERS.indexOf(b.layer.id))[0]
+    if (!hit) {
+        return undefined
+    }
+    const props = (hit.properties ?? {}) as Record<string, unknown>
+    const at: LngLat = hit.geometry.type === 'Point' ? [hit.geometry.coordinates[0], hit.geometry.coordinates[1]] : [e.lngLat.lng, e.lngLat.lat]
+    if (hit.layer.id === 'nodes-cluster' || hit.layer.id === 'heat-things-cluster') {
+        const source = hit.layer.id === 'nodes-cluster' ? 'nodes' : 'heat-things'
+        return { kind: 'cluster', at, source, cluster: Number(props.cluster_id), count: Number(props.point_count) }
+    }
+    if (hit.layer.id.startsWith('features')) {
+        return { kind: 'place', at, id: Number(props.id) }
+    }
+    if (hit.layer.id.startsWith('hazard-')) {
+        // every alert whose area holds the spot (an advisory and a warning often overlap); a point is itself
+        const ids = found.filter((f) => f.layer.id === hit.layer.id).map((f) => String(f.properties?.id))
+        return { kind: 'hazard', at, ids: [...new Set(hit.geometry.type === 'Point' ? [String(props.id)] : ids)].reverse() }
+    }
+    if (hit.layer.id === 'heat-things') {
+        // everything on that spot: one router is often several networks
+        const ids = found.filter((f) => f.layer.id === 'heat-things').map((f) => Number(f.properties?.id))
+        return { kind: 'thing', at, ids: [...new Set(ids)] }
+    }
+    if (hit.layer.id.startsWith('heard-')) {
+        return {
+            kind: 'heard',
+            at,
+            layer: hit.layer.id,
+            index: Number(props.index)
+        }
+    }
+    if (hit.layer.id.startsWith('track')) {
+        return { kind: 'track', at, live: hit.layer.id === 'track-live' }
+    }
+    if (hit.layer.id === 'sondes') {
+        return { kind: 'sonde', at, props }
+    }
+    return { kind: hit.layer.id === 'nodes' ? 'node' : 'aircraft', at, props }
+}
+
+const fit = (map: MapLibre | null, box?: Bbox) => {
+    if (map && box) {
+        map.fitBounds(
+            [
+                [box[0], box[1]],
+                [box[2], box[3]]
+            ],
+            { padding: 60, maxZoom: 16 }
+        )
+    }
+}
+
+const PointerReadout: React.FC<{
+    map: MapLibre | null
+    format: CoordFormat
+}> = ({ map, format }) => {
+    const pointer = usePointer(map)
+    return pointer ? <span className='dim mono map-readout'>{formatCoord(pointer[1], pointer[0], format)}</span> : null
+}
+
+export const MapPage: React.FC = () => {
+    const hub = useHub()
+    const aircraftWindow = useAircraftWindow()
+    const toast = useToast()
+    const confirm = useConfirm()
+    const [prefs, update] = usePrefs(MAP_PREFS_KEY, DEFAULTS, readMapPrefs)
+    const [pane, setPane] = useState<Pane>()
+    const [map, setMap] = useState<MapLibre | null>(null)
+    const [shownTrack, setShownTrack] = useState<Track>()
+    const [tool, setTool] = useState<Tool>()
+    const [popup, setPopup] = useState<Popup>()
+    const [box, setBox] = useState<Bbox>()
+    const [tracksVersion, setTracksVersion] = useState(0)
+    // the line of the shown track, the track it was asked for and the one the view was fitted to
+    const [savedLine, setSavedLine] = useState<{ id: number; coordinates: number[][] }>()
+    const lineFor = useRef<number>(undefined)
+    const fittedTrack = useRef<number>(undefined)
+    const fileInput = useRef<HTMLInputElement>(null)
+    // `#/map/sensor/<id>` (Sensors window > Where > Map): one sensor's places, the view fitted to them
+    const [sub] = useSubPage()
+    const detail = useHashDetail()
+    const sensorId = sub === 'sensor' && detail && /^\d+$/.test(detail) ? Number(detail) : undefined
+    const [sensorShown, setSensorShown] = useState<SensorOnMap>()
+    // `#/map/tracks` opens the Tracks window, `#/map/track/<id>` also shows that track (the Track card of the Overview)
+    const trackId = sub === 'track' && detail && /^\d+$/.test(detail) ? Number(detail) : undefined
+    useEffect(() => {
+        if (sub === 'tracks' || trackId !== undefined) {
+            setPane('tracks')
+        }
+        if (trackId === undefined) {
+            return
+        }
+        // the answer carries the line too: it is taken here, not asked for again when the track is shown
+        let gone = false
+        api.tracks.get(trackId).then(
+            (t) => {
+                if (!gone) {
+                    lineFor.current = t.id
+                    setSavedLine({ id: t.id, coordinates: t.coordinates })
+                    setShownTrack(t)
+                }
+            },
+            () => !gone && toast('This track is no longer on the uConsole.', 'error')
+        )
+        return () => {
+            gone = true
+        }
+    }, [sub, trackId]) // eslint-disable-line react-hooks/exhaustive-deps
+    const [sensorLoading, setSensorLoading] = useState(false)
+    // `#/map/hazard/<id>` (a notification, the Overview banner, the journal): that alert, earthquake or fire
+    const hazardId = sub === 'hazard' && detail ? detail : undefined
+    const hazards = useHazardMap()
+    const centered = useRef(Boolean(prefs.view) || sensorId !== undefined || hazardId !== undefined)
+    const opened = useRef(prefs.view)
+
+    // while the offline panel is open a download may be running: follow it
+    const slow = pane === 'offline' ? 2500 : 30000
+    const maps = usePoll(api.maps.list, slow)
+    const tiles = usePoll(api.tiles.list, slow)
+    // the map never wakes the GPS by itself: the live position control does (map/LiveGpsControl.tsx)
+    const live = usePoll(api.map.live, 3000)
+    const places = usePoll(api.places.list, 60000)
+
+    const regions = useMemo(() => maps.data?.regions ?? [], [maps.data])
+    const sources = useMemo(() => tiles.data?.sources ?? [], [tiles.data])
+    const areas = useMemo(() => tiles.data?.areas ?? [], [tiles.data])
+    const online = maps.data?.online ?? null
+    const ready = Boolean((maps.data || maps.error) && (tiles.data || tiles.error))
+
+    const refreshStored = useCallback(() => {
+        void maps.refresh()
+        void tiles.refresh()
+    }, [maps.refresh, tiles.refresh]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // basemaps -----------------------------------------------------------------------------
+
+    // one vector map (online, else stored: Offline maps holds the stored ones) and the raster maps; picked
+    // near where the map opened (its last view), else the latest stored one
+    const near = opened.current?.center
+    const basemaps = useMemo<Basemap[]>(() => basemapList(online, regions, sources, near), [online, regions, sources, near])
+
+    // the chosen map if it is still there; else the vector map, any stored raster
+    const basemap = useMemo(() => (ready ? pickBasemap(basemaps, prefs.basemap, sources) : undefined), [ready, basemaps, prefs.basemap, sources])
+
+    // what is drawn ------------------------------------------------------------------------
+
+    const data = live.data
+    const meshMe = hub.mesh?.me?.id
+    const weather = useMemo<MapWeather[]>(
+        () =>
+            (data?.nodes ?? []).flatMap((n) => {
+                const text = weatherText(n)
+                return text ? [{ id: n.id, lon: n.lon, lat: n.lat, text }] : []
+            }),
+        [data]
+    )
+    const fix = data?.gps.fix
+    const show = prefs.show
+    const origin = useMemo<Origin | undefined>(
+        () =>
+            fix
+                ? { at: [fix.lon, fix.lat], label: 'me' }
+                : data?.station
+                  ? {
+                        at: [data.station.lon, data.station.lat],
+                        label: 'the saved location'
+                    }
+                  : undefined,
+        [fix, data?.station]
+    )
+    const hidden = useMemo<FeatureKind[]>(
+        () => [!show.points && 'point', !show.routes && 'route', !show.areas && 'area'].filter(Boolean) as FeatureKind[],
+        [show.points, show.routes, show.areas]
+    )
+    const coverage = useMemo<CoverageBox[]>(
+        () => [
+            ...regions.filter((r) => r.bbox).map((r) => ({ bbox: r.bbox, title: r.title ?? r.name })),
+            // the heights stored with a map are part of it: no outline of their own
+            ...areas.filter((a) => a.source !== 'terrain').map((a) => ({ bbox: a.bbox, title: a.title }))
+        ],
+        [regions, areas]
+    )
+
+    useEffect(() => {
+        setSensorShown(undefined)
+        if (sensorId === undefined) {
+            return
+        }
+        centered.current = true
+        let gone = false
+        setSensorLoading(true)
+        Promise.all([api.sensors.places(sensorId), api.sensors.device(sensorId, 1)])
+            .then(([places, sensor]) => !gone && setSensorShown({ id: sensorId, places, sensor }))
+            .catch(() => undefined)
+            .finally(() => !gone && setSensorLoading(false))
+        return () => {
+            gone = true
+        }
+    }, [sensorId])
+    // fitted once per sensor, when both the map and its places are there
+    const fittedSensor = useRef<number>(undefined)
+    useEffect(() => {
+        if (map && sensorShown && fittedSensor.current !== sensorShown.id) {
+            fittedSensor.current = sensorShown.id
+            fit(map, sensorBounds(sensorShown.places))
+        }
+    }, [map, sensorShown])
+
+    // shown once per link, when both the map and the hazards are there: its layer on, the view on it, its popup
+    const shownHazard = useRef<string>(undefined)
+    useEffect(() => {
+        if (!map || !hazards || !hazardId || shownHazard.current === hazardId) {
+            return
+        }
+        shownHazard.current = hazardId
+        const place = hazardPlace(hazards, hazardId)
+        if (!place) {
+            toast('This alert or event is no longer in effect.', 'error')
+            return
+        }
+        const layer = hazardId.startsWith('q-') ? 'quakes' : hazardId.startsWith('f-') ? 'fires' : 'alerts'
+        if (!prefs.hazards[layer]) {
+            update({ hazards: { ...prefs.hazards, [layer]: true } })
+        }
+        if (place.point) {
+            map.easeTo({ center: place.at, zoom: Math.max(map.getZoom(), 9), duration: 600 })
+        } else {
+            fit(map, place.box)
+        }
+        setPopup({ kind: 'hazard', at: place.at, ids: [hazardId] })
+    }, [map, hazards, hazardId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // the first look: where the device is (GPS, else the saved station), close enough to read the map
+    useEffect(() => {
+        if (!map) {
+            return
+        }
+        if (!centered.current && origin) {
+            centered.current = true
+            map.jumpTo({ center: origin.at, zoom: Math.max(map.getZoom(), 11) })
+        }
+    }, [map, origin])
+
+    // tracks: the one being recorded and a saved one
+    const recordingId = data?.gps.recording?.id
+    const recordingPoints = data?.gps.recording?.points
+    const [liveLine, setLiveLine] = useState<number[][]>()
+    // The hub sends every coordinate of the track each time, and a point may come every 3 s: the line is asked
+    // for when the recording starts, then at most every 20 s, and once more after the last point.
+    const liveAsked = useRef<{ id?: number; at: number }>({ at: 0 })
+    const recordingRef = useRef(recordingId)
+    recordingRef.current = recordingId
+    useEffect(() => {
+        if (!recordingId) {
+            liveAsked.current = { at: 0 }
+            setLiveLine(undefined)
+            return
+        }
+        const load = () => {
+            liveAsked.current = { id: recordingId, at: Date.now() }
+            api.tracks
+                .get(recordingId)
+                .then((t) => recordingRef.current === recordingId && setLiveLine(t.coordinates))
+                .catch(() => undefined) // asked again with the next points; a hub that is away is told by the page itself
+        }
+        const wait = liveAsked.current.id === recordingId ? LIVE_LINE_MS - (Date.now() - liveAsked.current.at) : 0
+        if (wait <= 0) {
+            load()
+            return
+        }
+        const timer = window.setTimeout(load, wait)
+        return () => window.clearTimeout(timer)
+    }, [recordingId, recordingPoints])
+    const heat = useHeardHeat(map, prefs.heat)
+    // what was heard along the shown track: sensors, Bluetooth, Wi-Fi
+    const [heard, setHeard] = useState<TrackHeard>()
+    const [heardShow, setHeardShow] = useState<HeardShow>(HEARD_SHOW)
+    const shownTrackId = shownTrack?.id
+    useEffect(() => {
+        setHeard(undefined)
+        if (shownTrackId === undefined) {
+            return
+        }
+        let gone = false
+        api.tracks.heard(shownTrackId).then(
+            (answer) => !gone && setHeard(answer),
+            (e: Error) => !gone && toast(e.message, 'error')
+        )
+        return () => {
+            gone = true
+        }
+    }, [shownTrackId]) // eslint-disable-line react-hooks/exhaustive-deps
+    // the line of the shown track: asked for once (a track from the address came with it), a late answer for
+    // the track shown before is dropped
+    useEffect(() => {
+        if (shownTrackId === undefined) {
+            lineFor.current = undefined
+            fittedTrack.current = undefined
+            setSavedLine(undefined)
+            return
+        }
+        if (lineFor.current === shownTrackId) {
+            return
+        }
+        lineFor.current = shownTrackId
+        setSavedLine(undefined)
+        let gone = false
+        let done = false
+        api.tracks.get(shownTrackId).then(
+            (t) => {
+                done = true
+                if (!gone) {
+                    setSavedLine({ id: t.id, coordinates: t.coordinates })
+                }
+            },
+            (e: Error) => {
+                if (!gone) {
+                    lineFor.current = undefined
+                    toast(e.message, 'error')
+                }
+            }
+        )
+        return () => {
+            gone = true
+            if (!done && lineFor.current === shownTrackId) {
+                lineFor.current = undefined // dropped on its way: showing this track again asks again
+            }
+        }
+    }, [shownTrackId]) // eslint-disable-line react-hooks/exhaustive-deps
+    // fitted once per shown track, when both the map and its line are there (a track from the address comes before the map)
+    useEffect(() => {
+        if (map && savedLine && fittedTrack.current !== savedLine.id) {
+            fittedTrack.current = savedLine.id
+            fit(map, boundsOf(savedLine.coordinates as LngLat[]))
+        }
+    }, [map, savedLine])
+
+    // clicks, drawing ----------------------------------------------------------------------
+
+    const onClick = useRef<(e: MapMouseEvent) => void>(() => undefined)
+    onClick.current = (e) => {
+        if (!map) {
+            return
+        }
+        const at: LngLat = [e.lngLat.lng, e.lngLat.lat]
+        if (tool?.kind === 'box') {
+            if (tool.points.length) {
+                setBox(boxOf(tool.points[0], at))
+                setTool(undefined)
+                setPane('offline')
+            } else {
+                setTool({ kind: 'box', points: [at], drawing: true })
+            }
+        } else if (tool) {
+            // a line or an area: DraftLayer takes the clicks
+        } else {
+            // a left click opens what is under it; on the bare map it only closes the popup
+            setPopup(hitAt(map, e))
+            // one sensor's places are shown (`#/map/sensor/<id>`): a click anywhere but on them puts them away
+            if (sensorId !== undefined) {
+                const { x, y } = e.point
+                const own = ['sensor-places', 'sensor-heat'].filter((id) => map.getLayer(id))
+                const onPlaces =
+                    own.length > 0 &&
+                    map.queryRenderedFeatures(
+                        [
+                            [x - 7, y - 7],
+                            [x + 7, y + 7]
+                        ],
+                        { layers: own }
+                    ).length > 0
+                if (!onPlaces) {
+                    window.location.hash = '#/map'
+                }
+            }
+        }
+    }
+
+    /** A right click: the popup of what is under it, or of the spot itself. */
+    const onContext = useRef<(e: Pick<MapMouseEvent, 'point' | 'lngLat'>) => void>(() => undefined)
+    onContext.current = (e) => {
+        if (map && !tool) {
+            setPopup(hitAt(map, e) ?? { kind: 'location', at: [e.lngLat.lng, e.lngLat.lat] })
+        }
+    }
+
+    useEffect(() => {
+        if (!map) {
+            return
+        }
+        const click = (e: MapMouseEvent) => onClick.current(e)
+        const moved = () => {
+            const c = map.getCenter()
+            update({
+                view: {
+                    center: [Math.round(c.lng * 1e5) / 1e5, Math.round(c.lat * 1e5) / 1e5],
+                    zoom: Math.round(map.getZoom() * 10) / 10
+                }
+            })
+        }
+        // over something that can be clicked the crosshair becomes a hand; not while drawing
+        let frame = 0
+        let last: MapMouseEvent | undefined
+        const hover = (e: MapMouseEvent) => {
+            last = e
+            frame ||= requestAnimationFrame(() => {
+                frame = 0
+                if (last && !drawingRef.current) {
+                    map.getCanvas().style.cursor = hitAt(map, last) ? 'pointer' : ''
+                }
+            })
+        }
+        // right button: down and up on the same spot (a right drag rotates the map, no popup then)
+        const canvas = map.getCanvasContainer()
+        let down: { x: number; y: number } | undefined
+        const pointerDown = (e: PointerEvent) => {
+            down = e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined
+        }
+        const pointerUp = (e: PointerEvent) => {
+            if (e.button !== 2 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) {
+                return
+            }
+            down = undefined
+            const rect = canvas.getBoundingClientRect()
+            const point = new maplibregl.Point(e.clientX - rect.left, e.clientY - rect.top)
+            onContext.current({ point, lngLat: map.unproject(point) })
+        }
+        const noMenu = (e: Event) => e.preventDefault()
+        canvas.addEventListener('pointerdown', pointerDown)
+        canvas.addEventListener('pointerup', pointerUp)
+        canvas.addEventListener('contextmenu', noMenu)
+        map.on('click', click)
+        map.on('moveend', moved)
+        map.on('mousemove', hover)
+        return () => {
+            cancelAnimationFrame(frame)
+            canvas.removeEventListener('pointerdown', pointerDown)
+            canvas.removeEventListener('pointerup', pointerUp)
+            canvas.removeEventListener('contextmenu', noMenu)
+            map.off('click', click)
+            map.off('moveend', moved)
+            map.off('mousemove', hover)
+        }
+    }, [map, update])
+
+    // Escape closes the popup
+    const popupOpen = Boolean(popup)
+    const placesOpen = sensorId !== undefined
+    useEffect(() => {
+        if (!popupOpen && !placesOpen) {
+            return
+        }
+        // Escape closes the popup first, then puts away the places of the one sensor shown
+        const key = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) {
+                return
+            }
+            if (popupOpen) {
+                setPopup(undefined)
+            } else {
+                window.location.hash = '#/map'
+            }
+        }
+        window.addEventListener('keydown', key)
+        return () => window.removeEventListener('keydown', key)
+    }, [popupOpen, placesOpen])
+
+    // with a tool: no zoom on a double click, Escape takes back a point while drawing. The cursor of a line or an
+    // area is set by DraftLayer (crosshair, a hand over a point that takes a click), of a box here.
+    const toolKind = tool?.kind
+    const drawingRef = useRef(Boolean(toolKind))
+    drawingRef.current = Boolean(toolKind)
+    useEffect(() => {
+        if (!map || !toolKind) {
+            return
+        }
+        if (toolKind === 'box') {
+            map.getCanvas().style.cursor = 'crosshair'
+        }
+        map.doubleClickZoom.disable()
+        // Escape takes back the last point (a slip of the finger must not wipe a long measure); with no point left it gives up.
+        // A finished shape stays as it is: Escape does nothing to it.
+        const key = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape' || (e.target instanceof HTMLElement && e.target.closest('input, textarea, select'))) {
+                return
+            }
+            setTool((t) => (!t || t.kind === 'box' || t.points.length === 0 ? undefined : t.drawing ? withoutLast(t) : t))
+        }
+        window.addEventListener('keydown', key)
+        return () => {
+            window.removeEventListener('keydown', key)
+            try {
+                map.getCanvas().style.cursor = ''
+                map.doubleClickZoom.enable()
+            } catch {
+                // the map is gone
+            }
+        }
+    }, [map, toolKind])
+
+    const startTool = (kind: Tool['kind'], points: LngLat[] = []) => {
+        setPopup(undefined)
+        setTool(tool?.kind === kind && !points.length ? undefined : { kind, points, drawing: true })
+    }
+
+    const showPlace = (place: Place) => {
+        const at = anchorOf(place)
+        setPopup({ kind: 'place', at, id: place.id })
+        if (place.geometry.type === 'Point') {
+            map?.easeTo({ center: at, zoom: Math.max(map.getZoom(), 13) })
+        } else {
+            fit(map, boundsOf(verticesOf(place)))
+        }
+    }
+
+    const savePoint = async (at: LngLat, name: string) => {
+        try {
+            const place = await api.places.create({
+                kind: 'point',
+                name: name || 'Point',
+                geometry: { type: 'Point', coordinates: at }
+            })
+            await places.refresh()
+            update({ show: { ...show, points: true } })
+            setPopup({ kind: 'place', at, id: place.id })
+        } catch (e) {
+            toast((e as Error).message, 'error')
+        }
+    }
+
+    const saveDrawing = async (name: string) => {
+        if (!tool || tool.kind === 'box') {
+            return
+        }
+        const route = tool.kind === 'line'
+        try {
+            const place = await api.places.create({
+                kind: route ? 'route' : 'area',
+                name: name || (route ? 'Route' : 'Area'),
+                geometry: route
+                    ? { type: 'LineString', coordinates: tool.points }
+                    : {
+                          type: 'Polygon',
+                          coordinates: [[...tool.points, tool.points[0]]]
+                      }
+            })
+            await places.refresh()
+            update({ show: { ...show, [route ? 'routes' : 'areas']: true } })
+            setTool(undefined)
+            setPopup({ kind: 'place', at: tool.points[0], id: place.id })
+            toast(`${route ? 'Route' : 'Area'} saved`)
+        } catch (e) {
+            toast((e as Error).message, 'error')
+        }
+    }
+
+    const importFile = async (file: File) => {
+        try {
+            const r = await api.places.importFile(file)
+            const parts = [
+                r.point && plural(r.point, 'point'),
+                r.route && plural(r.route, 'route'),
+                r.area && plural(r.area, 'area'),
+                r.tracks && plural(r.tracks, 'track')
+            ].filter(Boolean)
+            toast(
+                parts.length ? `Imported ${parts.join(', ')}${r.skipped ? `; ${r.skipped} skipped` : ''}` : 'Nothing to import in this file',
+                parts.length ? 'ok' : 'error'
+            )
+            void places.refresh()
+            setTracksVersion((v) => v + 1)
+        } catch (e) {
+            toast(`Import failed: ${(e as Error).message}`, 'error')
+        }
+    }
+
+    // texts ----------------------------------------------------------------------------------
+
+    const { running: adsb } = useService('adsb')
+    const { running: sondesOn } = useService('sondes')
+    const count = (kind: FeatureKind) => places.data?.features.filter((f) => f.properties.kind === kind).length ?? 0
+    const notes: Partial<Record<LayerKey, string>> = {
+        gps: fix ? `GPS, ±${Math.round(fix.accuracy ?? 0)} m` : 'GPS, no fix',
+        station: data?.station ? 'set in Settings' : 'not set',
+        nodes: `${data?.nodes.length ?? 0}`,
+        aircraft: adsb ? `${data?.aircraft.length ?? 0}` : 'ADS-B is off',
+        sondes: sondesOn ? `${data?.sondes.length ?? 0}` : 'Sondes is off',
+        tracks: data?.gps.recording ? 'recording' : undefined,
+        points: `${count('point')}`,
+        routes: `${count('route')}`,
+        areas: `${count('area')}`
+    }
+    const gpsText = fix
+        ? `GPS ${fix.mode === 3 ? '3D' : '2D'} ±${Math.round(fix.accuracy ?? 0)} m${fix.speed ? ` · ${(fix.speed * 3.6).toFixed(1)} km/h` : ''}`
+        : data?.gps.connected
+          ? 'GPS: waiting for a fix'
+          : `GPS: ${data?.gps.error ?? 'starting'}`
+    // a stored vector map works offline; the online one and raster tiles fetched now need internet
+    const mapOnline = fromInternet(basemap, online)
+    const nextFormat = () =>
+        update({
+            coords: COORD_FORMATS[(COORD_FORMATS.findIndex((f) => f.value === prefs.coords) + 1) % COORD_FORMATS.length].value
+        })
+    const toggle = (name: Pane) => setPane(pane === name ? undefined : name)
+    const shownPlace = popup?.kind === 'place' ? places.data?.features.find((f) => f.id === popup.id) : undefined
+
+    const popupProps = {
+        format: prefs.coords,
+        onFormat: nextFormat,
+        origin,
+        onClose: () => setPopup(undefined)
+    }
+
+    return (
+        <div className='map-page'>
+            {basemap ? (
+                <MapView
+                    basemap={basemap}
+                    flavor={prefs.flavor}
+                    center={opened.current?.center}
+                    zoom={opened.current?.zoom}
+                    onMap={setMap}
+                >
+                    <TerrainLayer show={prefs.relief} />
+                    <CoverageLayer
+                        boxes={coverage}
+                        // the outlines of stored maps: only while the Offline maps window is open
+                        visible={pane === 'offline'}
+                    />
+                    <HazardLayers
+                        data={hazards}
+                        show={prefs.hazards}
+                    />
+                    {/* one sensor's own heat is shown (`#/map/sensor/<id>`): the heat of everything waits behind it */}
+                    <HeardHeatLayers heat={sensorId !== undefined ? undefined : heat} />
+                    <FeaturesLayer
+                        collection={places.data}
+                        hidden={hidden}
+                        selected={popup?.kind === 'place' ? popup.id : undefined}
+                    />
+                    <LineLayer
+                        id='track-saved'
+                        coordinates={savedLine?.coordinates}
+                        color={COLORS.track}
+                        visible={show.tracks}
+                    />
+                    <HeardLayers
+                        heard={shownTrack && heard?.track === shownTrack.id ? heard : undefined}
+                        show={heardShow}
+                        visible={show.tracks}
+                    />
+                    <LineLayer
+                        id='track-live'
+                        coordinates={liveLine}
+                        color={COLORS.trackLive}
+                        width={4}
+                        visible={show.tracks}
+                    />
+                    <NodesLayer
+                        nodes={data?.nodes ?? []}
+                        visible={show.nodes}
+                    />
+                    <WeatherLayer
+                        items={weather}
+                        visible={show.nodes && show.weather}
+                    />
+                    {show.aircraft && adsb && Boolean(data?.aircraft.length) && (
+                        <React.Suspense fallback={null}>
+                            <MapAircraft aircraft={data?.aircraft ?? []} />
+                        </React.Suspense>
+                    )}
+                    {show.sondes && Boolean(data?.sondes.length) && (
+                        <React.Suspense fallback={null}>
+                            <MapSondes sondes={data?.sondes ?? []} />
+                        </React.Suspense>
+                    )}
+                    <PositionLayer
+                        fix={fix}
+                        station={data?.station}
+                        showFix={show.gps}
+                        showStation={show.station}
+                    />
+                    <SensorPlacesLayer shown={sensorId !== undefined ? sensorShown : undefined} />
+                    <DraftLayer
+                        draft={tool}
+                        box={pane === 'offline' || tool?.kind === 'box' ? box : undefined}
+                        onChange={(patch) => setTool((t) => t && { ...t, ...patch })}
+                    />
+                    {popup?.kind === 'location' && (
+                        <MapPopup
+                            at={popup.at}
+                            onClose={popupProps.onClose}
+                        >
+                            <LocationPopup
+                                key={popup.at.join(',')}
+                                at={popup.at}
+                                {...popupProps}
+                                onSave={(name) => savePoint(popup.at, name)}
+                                onMeasure={() => startTool('line', [popup.at])}
+                            />
+                        </MapPopup>
+                    )}
+                    {popup?.kind === 'place' && shownPlace && (
+                        <MapPopup
+                            at={popup.at}
+                            onClose={popupProps.onClose}
+                        >
+                            <PlacePopup
+                                key={`${shownPlace.id}:${shownPlace.properties.updated}`}
+                                place={shownPlace}
+                                at={popup.at}
+                                {...popupProps}
+                                onChange={async (patch) => {
+                                    try {
+                                        await api.places.update(shownPlace.id, patch)
+                                        await places.refresh()
+                                    } catch (e) {
+                                        toast((e as Error).message, 'error')
+                                    }
+                                }}
+                                onDelete={async () => {
+                                    const kind = KIND_LABEL[shownPlace.properties.kind].toLowerCase()
+                                    if (
+                                        await confirm({
+                                            title: `Delete this ${kind}?`,
+                                            message: `"${shownPlace.properties.name}" is removed from the uConsole.`,
+                                            confirm: 'Delete',
+                                            danger: true,
+                                            icon: 'delete'
+                                        })
+                                    ) {
+                                        try {
+                                            await api.places.remove(shownPlace.id)
+                                            setPopup(undefined)
+                                            void places.refresh()
+                                        } catch (e) {
+                                            toast((e as Error).message, 'error')
+                                        }
+                                    }
+                                }}
+                            />
+                        </MapPopup>
+                    )}
+                    {popup?.kind === 'node' &&
+                        (() => {
+                            const node = data?.nodes.find((n) => n.id === popup.props.id)
+                            return node ? (
+                                <MapPopup
+                                    at={[node.lon, node.lat]}
+                                    onClose={popupProps.onClose}
+                                >
+                                    <NodePopup
+                                        node={node}
+                                        at={[node.lon, node.lat]}
+                                        mine={node.id === meshMe}
+                                        format={popupProps.format}
+                                        origin={popupProps.origin}
+                                        onClose={popupProps.onClose}
+                                    />
+                                </MapPopup>
+                            ) : null
+                        })()}
+                    {popup?.kind === 'track' &&
+                        (() => {
+                            const track = popup.live ? data?.gps.recording : shownTrack
+                            return track ? (
+                                <MapPopup
+                                    at={popup.at}
+                                    onClose={popupProps.onClose}
+                                >
+                                    <InfoPopup
+                                        title={track.name}
+                                        lines={[
+                                            `${formatDistance(track.distance)} · ${duration(track.started, track.ended)}`,
+                                            popup.live && 'Recording now'
+                                        ]}
+                                        notes={[`Track · ${track.points} points`]}
+                                        at={popup.at}
+                                        {...popupProps}
+                                    >
+                                        <Button
+                                            href={`/api/tracks/${track.id}/gpx`}
+                                            icon='download'
+                                        >
+                                            GPX
+                                        </Button>
+                                    </InfoPopup>
+                                </MapPopup>
+                            ) : null
+                        })()}
+                    {(popup?.kind === 'thing' || popup?.kind === 'heard') &&
+                        (() => {
+                            // a dot of the heat map, or a dot along the shown track
+                            const info =
+                                popup.kind === 'thing' ? thingPopup(heat, popup.ids) : heard ? heardPopup(heard, popup.layer, popup.index) : undefined
+                            if (!info) {
+                                return null
+                            }
+                            return (
+                                <MapPopup
+                                    at={popup.at}
+                                    onClose={popupProps.onClose}
+                                >
+                                    {info.sensor !== undefined ? (
+                                        <SensorPopup
+                                            id={info.sensor}
+                                            at={popup.at}
+                                            where={popup.kind === 'thing' ? 'Strongest' : 'Place'}
+                                            moment={(info as HeardPopupInfo).moment}
+                                            format={prefs.coords}
+                                            origin={origin}
+                                            onClose={popupProps.onClose}
+                                        />
+                                    ) : (
+                                        <InfoPopup
+                                            title={info.title}
+                                            lines={info.lines}
+                                            notes={info.notes}
+                                            at={popup.at}
+                                            {...popupProps}
+                                        />
+                                    )}
+                                </MapPopup>
+                            )
+                        })()}
+                    {popup?.kind === 'cluster' && map && (
+                        <MapPopup
+                            at={popup.at}
+                            onClose={popupProps.onClose}
+                        >
+                            <ClusterPopup
+                                id={`${popup.source}:${popup.cluster}:${popup.at.join(',')}`}
+                                count={popup.count}
+                                title={popup.source === 'nodes' ? `${plural(popup.count, 'node')} here` : `${popup.count} heard here`}
+                                load={async () => {
+                                    const ids = (await leavesOf(map, popup.source, popup.cluster)).map((f) => f.properties?.id)
+                                    if (popup.source === 'heat-things') {
+                                        return thingRows(heat, ids.map(Number))
+                                    }
+                                    // the one heard last first
+                                    return (data?.nodes ?? [])
+                                        .filter((n) => ids.includes(n.id))
+                                        .sort((a, b) => (b.last_heard ?? 0) - (a.last_heard ?? 0))
+                                        .map((n) => ({
+                                            id: n.id,
+                                            name: n.long_name || n.short_name || n.id,
+                                            note: n.last_heard ? shortAgo(n.last_heard) : undefined,
+                                            color: COLORS.node
+                                        }))
+                                }}
+                                onPick={(id) => {
+                                    if (popup.source === 'nodes') {
+                                        const node = data?.nodes.find((n) => n.id === id)
+                                        setPopup(node ? { kind: 'node', at: [node.lon, node.lat], props: { id } } : undefined)
+                                    } else {
+                                        const thing = heat?.things?.find((t) => t.id === Number(id))
+                                        setPopup(thing ? { kind: 'thing', at: [thing.lon, thing.lat], ids: [thing.id] } : undefined)
+                                    }
+                                }}
+                                onClose={popupProps.onClose}
+                            />
+                        </MapPopup>
+                    )}
+                    {popup?.kind === 'hazard' && (
+                        <MapPopup
+                            at={popup.at}
+                            onClose={popupProps.onClose}
+                        >
+                            <HazardPopup
+                                ids={popup.ids}
+                                at={popup.at}
+                                data={hazards}
+                                {...popupProps}
+                            />
+                        </MapPopup>
+                    )}
+                    {popup?.kind === 'sonde' &&
+                        (() => {
+                            const id = Number(popup.props.id)
+                            const s = data?.sondes.find((x) => x.id === id)
+                            return (
+                                <MapPopup
+                                    at={s ? [s.lon, s.lat] : popup.at}
+                                    onClose={popupProps.onClose}
+                                >
+                                    <InfoPopup
+                                        title={s?.serial ?? 'Weather balloon'}
+                                        lines={[
+                                            s && `${PHASE[s.phase].label}, ${formatHeight(s.alt)}`,
+                                            s && s.velV !== null && formatClimb(s.velV),
+                                            !s && 'No longer heard'
+                                        ]}
+                                        notes={[['Weather balloon', s?.model ?? ''].filter(Boolean).join(' · ')]}
+                                        at={s ? [s.lon, s.lat] : popup.at}
+                                        {...popupProps}
+                                    >
+                                        <div className='popup-actions'>
+                                            <Button
+                                                icon='map'
+                                                onClick={() => (window.location.hash = flightMapHref(id))}
+                                            >
+                                                Sondes map
+                                            </Button>
+                                            <Button
+                                                icon='about'
+                                                onClick={() => openFlight(id)}
+                                            >
+                                                Details
+                                            </Button>
+                                        </div>
+                                    </InfoPopup>
+                                </MapPopup>
+                            )
+                        })()}
+                    {popup?.kind === 'aircraft' &&
+                        (() => {
+                            // the layer carries only what it draws: the rest comes from the live list, fresh each poll
+                            const hex = String(popup.props.hex)
+                            const a = data?.aircraft.find((x) => x.hex === hex)
+                            return (
+                                <MapPopup
+                                    at={a ? [a.lon, a.lat] : popup.at}
+                                    onClose={popupProps.onClose}
+                                >
+                                    <InfoPopup
+                                        title={a?.flight || a?.reg || hex.toUpperCase()}
+                                        lines={[
+                                            a?.emergency ? `Emergency: ${a.emergency}` : undefined,
+                                            a?.ground ? 'On the ground' : typeof a?.alt === 'number' && `Altitude ${a.alt.toLocaleString()} ft`,
+                                            typeof a?.speed === 'number' && `Speed ${Math.round(a.speed)} kt`,
+                                            typeof a?.track === 'number' && `Heading ${Math.round(a.track)}°`,
+                                            !a && 'No longer heard'
+                                        ]}
+                                        notes={[[`Aircraft ${hex.toUpperCase()}`, a?.reg ?? '', a?.type ?? ''].filter(Boolean).join(' · ')]}
+                                        at={a ? [a.lon, a.lat] : popup.at}
+                                        {...popupProps}
+                                    >
+                                        <div className='popup-actions'>
+                                            <Button
+                                                icon='map'
+                                                onClick={() => (window.location.hash = `#/adsb/map/${hex}`)}
+                                            >
+                                                ADS-B map
+                                            </Button>
+                                            <Button
+                                                icon='about'
+                                                onClick={() => aircraftWindow.open(hex)}
+                                            >
+                                                Details
+                                            </Button>
+                                        </div>
+                                    </InfoPopup>
+                                </MapPopup>
+                            )
+                        })()}
+                </MapView>
+            ) : (
+                <Loading pane />
+            )}
+
+            <div className='map-status floating compact'>
+                <strong>{basemap?.title ?? 'Map'}</strong>
+                <span className='dim'>{gpsText}</span>
+                <PointerReadout
+                    map={map}
+                    format={prefs.coords}
+                />
+                {/* a phone: the same as two status icons (no pointer there, so no coordinates): green works, amber trying, red error, grey off / offline */}
+                <span
+                    className={`map-status-icon ${mapOnline ? 'good' : 'off'}`}
+                    title={`${basemap?.title ?? 'Map'}: ${mapOnline ? 'online' : 'offline'}`}
+                >
+                    <Icon name={mapOnline ? 'globe' : 'disk'} />
+                </span>
+                <span
+                    className={`map-status-icon ${fix ? 'good' : data?.gps.error ? 'bad' : data?.gps.connected ? 'warn' : 'off'}`}
+                    title={gpsText}
+                >
+                    <Icon name='satellite' />
+                </span>
+            </div>
+
+            <LiveGpsControl map={map} />
+
+            <div className='map-draw'>
+                <Button
+                    variant={tool?.kind === 'line' ? 'primary' : undefined}
+                    aria-pressed={tool?.kind === 'line'}
+                    aria-label='Measure a distance or draw a route'
+                    title='Measure: distance and azimuth. Save it as a route.'
+                    disabled={!map}
+                    onClick={() => startTool('line')}
+                >
+                    <Icon name='ruler' />
+                </Button>
+                <Button
+                    variant={tool?.kind === 'area' ? 'primary' : undefined}
+                    aria-pressed={tool?.kind === 'area'}
+                    aria-label='Measure or draw an area'
+                    title='Area: size and perimeter. Save it as an area.'
+                    disabled={!map}
+                    onClick={() => startTool('area')}
+                >
+                    <Icon name='area' />
+                </Button>
+            </div>
+
+            <div className='map-tools'>
+                <Button
+                    variant={pane === 'layers' ? 'primary' : undefined}
+                    icon='layers'
+                    aria-pressed={pane === 'layers'}
+                    title='Which map is shown and what is drawn on it'
+                    onClick={() => toggle('layers')}
+                >
+                    <span className='tool-label'>Layers</span>
+                </Button>
+                <Button
+                    variant={pane === 'places' ? 'primary' : undefined}
+                    icon='location'
+                    aria-pressed={pane === 'places'}
+                    title='Saved points, routes and areas; import and export'
+                    onClick={() => toggle('places')}
+                >
+                    <span className='tool-label'>Places</span>
+                </Button>
+                <Button
+                    variant={pane === 'tracks' ? 'primary' : undefined}
+                    icon='track'
+                    aria-pressed={pane === 'tracks'}
+                    title='Tracks'
+                    onClick={() => toggle('tracks')}
+                >
+                    <span className='tool-label'>Tracks</span>
+                    {data?.gps.recording && <i className='dot rec' />}
+                </Button>
+                <Button
+                    variant={pane === 'offline' ? 'primary' : undefined}
+                    icon='download'
+                    aria-pressed={pane === 'offline'}
+                    title='Store maps on the uConsole for use without internet'
+                    onClick={() => toggle('offline')}
+                >
+                    <span className='tool-label'>Offline</span>
+                </Button>
+            </div>
+
+            {sensorId !== undefined && !tool && (
+                <SensorPlacesBar
+                    shown={sensorShown}
+                    loading={sensorLoading}
+                    onClose={() => (window.location.hash = '#/map')}
+                />
+            )}
+
+            {tool && (
+                <DrawBar
+                    key={tool.kind}
+                    map={map}
+                    tool={tool}
+                    onUndo={() => setTool(withoutLast(tool))}
+                    onCancel={() => setTool(undefined)}
+                    onSave={saveDrawing}
+                />
+            )}
+
+            {pane && (
+                <section
+                    className='map-window floating'
+                    role='dialog'
+                    aria-label={PANES[pane]}
+                >
+                    <header className='map-window-head'>
+                        <strong>{PANES[pane]}</strong>
+                        {pane === 'tracks' &&
+                            (data?.gps.recording ? (
+                                <Badge
+                                    tone='red'
+                                    pulse
+                                >
+                                    Recording
+                                </Badge>
+                            ) : (
+                                <Badge>Not recording</Badge>
+                            ))}
+                        <Button
+                            variant='ghost'
+                            className='close-btn'
+                            aria-label='Close'
+                            title='Close'
+                            onClick={() => setPane(undefined)}
+                        >
+                            <Icon name='close' />
+                        </Button>
+                    </header>
+                    {pane === 'layers' && (
+                        <LayersPanel
+                            basemaps={basemaps}
+                            current={basemap?.id}
+                            onPick={(id) => update({ basemap: id })}
+                            flavor={prefs.flavor}
+                            onFlavor={(flavor) => update({ flavor })}
+                            show={show}
+                            onShow={(key, on) => update({ show: { ...show, [key]: on } })}
+                            notes={notes}
+                            coords={prefs.coords}
+                            onCoords={(coords) => update({ coords })}
+                            sources={sources}
+                            onSourcesChanged={refreshStored}
+                            relief={prefs.relief}
+                            onRelief={(key, on) => update({ relief: { ...prefs.relief, [key]: on } })}
+                            hazards={
+                                <HazardRows
+                                    show={prefs.hazards}
+                                    onShow={(key, on) => update({ hazards: { ...prefs.hazards, [key]: on } })}
+                                    data={hazards}
+                                    status={hub.hazards}
+                                />
+                            }
+                            heat={
+                                <HeatRows
+                                    show={prefs.heat}
+                                    onShow={(kind, on) => {
+                                        update({ heat: { ...prefs.heat, [kind]: on } })
+                                        // the sensors are switched off: the places of the one shown go too
+                                        if (kind === 'sensor' && !on && sensorId !== undefined) {
+                                            window.location.hash = '#/map'
+                                        }
+                                    }}
+                                    heat={heat}
+                                />
+                            }
+                        />
+                    )}
+                    {pane === 'places' && (
+                        <PlacesPanel
+                            collection={places.data}
+                            selected={popup?.kind === 'place' ? popup.id : undefined}
+                            format={prefs.coords}
+                            onSelect={showPlace}
+                            onChanged={() => void places.refresh()}
+                            onImport={() => fileInput.current?.click()}
+                        />
+                    )}
+                    {pane === 'tracks' && (
+                        <TracksPanel
+                            live={data}
+                            shown={shownTrack?.id}
+                            onShow={setShownTrack}
+                            heard={
+                                <HeardRows
+                                    heard={heard?.track === shownTrack?.id ? heard : undefined}
+                                    show={heardShow}
+                                    onShow={(kind, on) => setHeardShow((v) => ({ ...v, [kind]: on }))}
+                                />
+                            }
+                            version={tracksVersion}
+                            onImport={() => fileInput.current?.click()}
+                        />
+                    )}
+                    {pane === 'offline' && (
+                        <OfflinePanel
+                            map={map}
+                            box={box}
+                            onBox={setBox}
+                            onPick={() => startTool('box')}
+                            picking={tool?.kind === 'box'}
+                            here={origin?.at}
+                            regions={regions}
+                            vectorJob={maps.data?.download ?? null}
+                            sources={sources}
+                            areas={areas}
+                            rasterJob={tiles.data?.download ?? null}
+                            onChanged={refreshStored}
+                            onShow={(bbox) => fit(map, bbox)}
+                        />
+                    )}
+                </section>
+            )}
+
+            <input
+                ref={fileInput}
+                type='file'
+                hidden
+                accept='.gpx,.kml,.geojson,.json,application/gpx+xml,application/geo+json'
+                onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) {
+                        void importFile(file)
+                    }
+                }}
+            />
+        </div>
+    )
+}
