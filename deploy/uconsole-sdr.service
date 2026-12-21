@@ -1,0 +1,25 @@
+[Unit]
+Description=uConsole Hub SDR receiver (waterfall and audio for the Receiver page)
+# Not started at boot: the hub starts it on request
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+# plugdev: access to the RTL-SDR dongle
+SupplementaryGroups=plugdev
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.sdr_daemon
+# sdr.json and the recordings live here
+StateDirectory=uconsole-hub
+# its socket for the hub
+ReadWritePaths=/run/uconsole-hub
+# one BLAS thread: the filters are small, more threads only cost power
+Environment=OPENBLAS_NUM_THREADS=1
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# rtl_tcp must leave the dongle cleanly: no SIGKILL before it has had its time
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=10

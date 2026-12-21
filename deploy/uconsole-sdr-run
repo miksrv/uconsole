@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run a desktop SDR app with the RTL-SDR dongle.
+# Asks the hub to stop its services that use the dongle (NOAA, ADS-B, Sensors, SDR) and to hand it
+# back to NOAA when the app exits. Usage: uconsole-sdr-run "SDR++" sdrpp [args...]
+APP="$1"
+shift
+HUB=http://127.0.0.1
+
+hub() {
+    curl -sf -m 30 -X POST -H 'Content-Type: application/json' -d "$2" "$HUB/api/sdr/$1" >/dev/null 2>&1
+}
+
+release() {
+    hub release "{\"pid\":$$}"
+}
+
+if ! hub claim "{\"app\":\"$APP\",\"pid\":$$}"; then
+    notify-send -u normal "uConsole Hub" "Hub not responding: stop NOAA / ADS-B / Sensors / SDR by hand if $APP cannot open the dongle." 2>/dev/null
+fi
+# give the dongle a moment to be released by rtl_fm / readsb
+sleep 1
+
+trap 'release; exit 130' INT TERM HUP
+"$@"
+status=$?
+release
+exit $status
