@@ -1,0 +1,25 @@
+[Unit]
+Description=uConsole Hub radio survey (measures chosen bands while a track records)
+# Not started at boot by systemd: the hub starts it with a track recording and brings it back after a reboot if it ran
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+# plugdev: access to the RTL-SDR dongle
+SupplementaryGroups=plugdev
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.survey_daemon
+# survey.db lives here
+StateDirectory=uconsole-hub
+# its status file (survey.json)
+ReadWritePaths=/run/uconsole-hub
+# numpy's FFT must not spread over the cores
+Environment=OPENBLAS_NUM_THREADS=1
+# rtl_tcp must leave the dongle cleanly (SIGTERM, repeated); a hard kill can wedge it
+TimeoutStopSec=40
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=10
