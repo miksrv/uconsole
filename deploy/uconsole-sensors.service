@@ -1,0 +1,23 @@
+[Unit]
+Description=uConsole Hub Sensors logger (rtl_433: weather stations, thermometers, alarms, tire pressure)
+# Not started at boot by systemd: the hub starts it (the Sensors page or the Overview) and brings it back after a reboot if it ran
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+# plugdev: access to the RTL-SDR dongle
+SupplementaryGroups=plugdev
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.sensors_daemon
+# sensors.db lives here
+StateDirectory=uconsole-hub
+# its hold on the GPS (gps-hold/Sensors: the GPS stays awake while it listens)
+ReadWritePaths=/run/uconsole-hub
+# rtl_433 must leave the dongle cleanly (SIGTERM, then SIGINT from the daemon); a hard kill can wedge it
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=10
