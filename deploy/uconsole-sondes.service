@@ -1,0 +1,25 @@
+[Unit]
+Description=uConsole Hub Sondes logger (weather balloons on 400-406 MHz)
+# Not started at boot by systemd: the hub starts it and brings it back after a reboot if it ran
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+# plugdev: access to the RTL-SDR dongle
+SupplementaryGroups=plugdev
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.sondes_daemon
+# one BLAS thread: the channel filter is small, more threads only cost power
+Environment=OPENBLAS_NUM_THREADS=1
+# sondes.db lives here
+StateDirectory=uconsole-hub
+# its status, also its sign of life (RAM)
+ReadWritePaths=/run/uconsole-hub
+# rtl_tcp must leave the dongle cleanly (SIGTERM, repeated by the daemon); a hard kill can wedge it
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=10
