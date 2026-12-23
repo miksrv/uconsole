@@ -1,0 +1,22 @@
+[Unit]
+Description=uConsole Hub ADS-B logger (aircraft, tracks and messages from readsb)
+# Not started at boot: the hub starts it with readsb (the ADS-B page or the Overview)
+After=readsb.service
+# stopped and restarted together with readsb
+PartOf=readsb.service
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.adsb_daemon
+# adsb.db lives here
+StateDirectory=uconsole-hub
+# the packet log (RAM) goes to the hub's runtime dir, so the hub can read it after ADS-B stops
+ReadWritePaths=/run/uconsole-hub
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=always
+RestartSec=5
