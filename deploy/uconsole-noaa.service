@@ -1,0 +1,20 @@
+[Unit]
+Description=uConsole Hub NOAA Weather Radio alert watcher (SAME)
+# Never started by systemd at boot: the hub starts it, and after a reboot arms it again if it was armed
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+# plugdev: access to the RTL-SDR dongle
+SupplementaryGroups=plugdev
+WorkingDirectory=/opt/uconsole-hub/backend
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.noaa_watch
+StateDirectory=uconsole-hub
+# its sign of life and the audio socket for pages that listen (RAM)
+ReadWritePaths=/run/uconsole-hub
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=10
