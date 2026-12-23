@@ -31,6 +31,8 @@ const hsl = (h: number, s: number, l: number): string => {
 
 export const GROUND_COLOR = '#7d8590'
 const UNKNOWN_ALT_COLOR = '#9a9a9a'
+/** An aircraft not heard any more: its place on the map is a guess. */
+export const LOST_COLOR = '#8b8f94'
 
 /** The colour of an altitude in feet. */
 export const altColor = (ft: number | null | undefined, ground = false): string => {
