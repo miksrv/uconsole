@@ -24,7 +24,9 @@ export const Popover: React.FC<{
             const height = box.current?.offsetHeight ?? 60
             const wanted = align === 'end' ? a.right - width : a.left + a.width / 2 - width / 2
             const left = Math.max(8, Math.min(wanted, window.innerWidth - width - 8))
-            const top = a.top + a.height / 2 < window.innerHeight / 2 ? a.bottom + 6 : a.top - height - 6
+            const beside = a.top + a.height / 2 < window.innerHeight / 2 ? a.bottom + 6 : a.top - height - 6
+            // a low window (a phone with its keyboard open): over the button rather than cut off
+            const top = Math.max(8, Math.min(beside, window.innerHeight - height - 8))
             // a scroll fires this many times a second: the same place draws nothing
             setPlace((was) => (was.left === left && was.top === top ? was : { left, top }))
         }

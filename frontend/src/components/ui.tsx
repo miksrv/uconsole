@@ -28,11 +28,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = ({ variant, size, busy, href, external, icon, className, type = 'button', children, ...rest }: ButtonProps) => {
-    const classes = ['btn', variant, size, busy ? 'busy' : '', className].filter(Boolean).join(' ')
     // a button named only by `aria-label` (an icon) gets the same words as its tooltip
     const title = rest.title ?? rest['aria-label']
     // an Icon passed as the whole content is the button's icon too: the spinner takes its size
     const iconOnly = !icon && React.isValidElement<{ size?: number }>(children) && children.type === Icon
+    // only an icon: a square as high as the buttons with words, never stretched (`.btn.icon-only`)
+    const square = iconOnly || (icon !== undefined && React.Children.toArray(children).length === 0)
+    const classes = ['btn', variant, size, square ? 'icon-only' : '', busy ? 'busy' : '', className].filter(Boolean).join(' ')
     const spinner = (
         <Icon
             name='loading'
@@ -205,6 +207,24 @@ export const Skeleton = ({ width = '8ch', height, block }: { width?: string; hei
 
 /** The value when there is one, else its Skeleton. */
 export const orSkeleton = (value: ReactNode | undefined, width?: string): ReactNode => (value === undefined ? <Skeleton width={width} /> : value)
+
+/** Table rows on their way: `rows` rows, a Skeleton of the given width in each cell. */
+export const SkeletonRows = ({ rows = 3, widths }: { rows?: number; widths: string[] }) => (
+    <>
+        {Array.from({ length: rows }, (_, row) => (
+            <tr
+                key={row}
+                aria-hidden
+            >
+                {widths.map((width, cell) => (
+                    <td key={cell}>
+                        <Skeleton width={width} />
+                    </td>
+                ))}
+            </tr>
+        ))}
+    </>
+)
 
 export const Stat = ({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) => (
     <div className='stat'>

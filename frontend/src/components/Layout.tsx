@@ -91,8 +91,14 @@ export const Layout: React.FC<{ page: Page; children: React.ReactNode }> = ({ pa
     const alarm = unreadAlerts > 0 || failed > 0 || emergencies > 0 || Boolean(hub.power?.battery?.warning)
     useEffect(() => setFaviconDot(alarm ? 'red' : unread > 0 ? 'green' : null), [alarm, unread])
     const badge = (item: Page): { kind: BadgeTone; count: number; title: string } | null => {
-        if (item === 'mesh' && unread > 0) {
-            return { kind: 'green', count: unread, title: `${unread} unread` }
+        // the count of every unread message, muted chats included: green when something asks for attention (a chat
+        // that is not muted, a reply to us or our name in a muted one), gray when all of it sits in muted chats
+        // (user's choice 2026-12-21)
+        const meshAll = Math.max(hub.mesh?.unreadAll ?? 0, unread)
+        if (item === 'mesh' && meshAll > 0) {
+            return unread > 0
+                ? { kind: 'green', count: meshAll, title: meshAll > unread ? `${meshAll} unread, ${unread} for you` : `${meshAll} unread` }
+                : { kind: 'gray', count: meshAll, title: `${meshAll} unread in muted chats` }
         }
         if (item === 'adsb' && emergencies > 0) {
             return { kind: 'red', count: emergencies, title: `${emergencies} aircraft in emergency` }
@@ -141,7 +147,6 @@ export const Layout: React.FC<{ page: Page; children: React.ReactNode }> = ({ pa
         <div className={`app${collapsed ? ' collapsed' : ''}${open ? ' drawer-open' : ''}`}>
             <header className='topbar'>
                 <Button
-                    className='icon-btn'
                     aria-label='Menu'
                     onClick={() => setOpen(true)}
                 >
@@ -165,12 +170,10 @@ export const Layout: React.FC<{ page: Page; children: React.ReactNode }> = ({ pa
                 <span className='topbar-controls'>
                     <ScreenControl
                         ctl={controls}
-                        className='icon-btn'
                         size={18}
                     />
                     <SoundControl
                         ctl={controls}
-                        className='icon-btn'
                         size={18}
                     />
                 </span>

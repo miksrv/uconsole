@@ -44,7 +44,7 @@ const useLatest = <V, R>(send: (value: V) => Promise<R>, done: (answer: R) => vo
 }
 
 interface ControlProps {
-    className: string
+    className?: string
     size: number
 }
 
@@ -91,7 +91,7 @@ const Control: React.FC<ControlProps & { view: ControlView; title: string; onSli
         >
             <Button
                 variant='ghost'
-                className={`${className}${open ? ' active' : ''}`}
+                className={[className, open ? 'active' : ''].filter(Boolean).join(' ')}
                 title={title}
                 aria-label={title}
                 aria-expanded={open}

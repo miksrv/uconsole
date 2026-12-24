@@ -471,7 +471,6 @@ const Controls: React.FC<{ receiver: Receiver; state: SdrState }> = ({ receiver,
                     </Button>
                     <Button
                         icon='identify'
-                        className='square'
                         aria-label='What is this?'
                         title='What is this? The signal on the tuned frequency (I). Right click on the waterfall for any other.'
                         onClick={() => setIdentify(state.freq)}

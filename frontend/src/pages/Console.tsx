@@ -357,7 +357,6 @@ export const ConsolePage: React.FC = () => {
                             label='Sessions'
                         />
                         <Button
-                            className='icon-btn'
                             title={free && ids.length < max ? 'New session' : `At most ${max} sessions`}
                             aria-label='New session'
                             disabled={!free || ids.length >= max}
