@@ -5,7 +5,8 @@ journal.db (state dir) is written by the hub process only. Events come two ways:
   track records, services started / stopped / failed, the device turned off and on, hazards near the device
   (hub/hazards.py: weather alerts, earthquakes, wildfires from the internet);
 - `Watcher` copies them every POLL_SECONDS from the stores other processes write: mesh messages (mesh.db),
-  NOAA alerts (alerts.db) and aircraft emergencies (readsb's aircraft.json while ADS-B runs).
+  NOAA alerts (alerts.db), aircraft emergencies (readsb's aircraft.json while ADS-B runs) and weather balloons
+  (sondes.db: heard, burst, lost).
 Each source keeps its cursor in the `state` table, so nothing is copied twice or lost while the hub is down.
 
 Levels: info (gray), notice (blue: a message to us), warning (amber), alert (red). The sidebar badge counts
@@ -24,13 +25,14 @@ from .config import STATE_DIR
 DB_PATH = STATE_DIR / 'journal.db'
 
 LEVELS = ('info', 'notice', 'warning', 'alert')
-SOURCES = ('mesh', 'noaa', 'adsb', 'hazards', 'power', 'gps', 'track', 'services', 'system')
+SOURCES = ('mesh', 'noaa', 'adsb', 'sondes', 'hazards', 'power', 'gps', 'track', 'services', 'system')
 KEEP_DAYS = 180
 POLL_SECONDS = 15
 UNITS_SECONDS = 60          # unit states for failures: one systemctl call a minute (shared with the pages)
 HEARTBEAT_SECONDS = 120     # "last seen" for a power loss is this exact
 BACKFILL_SECONDS = 7 * 86400  # the first run copies the last week of messages and alerts
 ADSB_REPEAT_SECONDS = 3600  # the same aircraft with the same emergency is one event an hour
+SONDES_SECONDS = 6 * 3600   # sondes heard within this are looked at: a flight is two hours
 
 log = logging.getLogger('hub.journal')
 
@@ -177,10 +179,13 @@ def _sound(row) -> str | None:
     if row['source'] == 'hazards':
         return 'siren' if row['level'] in ('alert', 'warning') else 'notice'
     if row['source'] == 'mesh':
-        # from a channel only replies to us and our name are copied (Watcher.mesh): a channel chat is a mention
+        # from a channel only replies to us and our name are recorded (Watcher.mesh): a channel chat is a mention;
+        # the rest of a channel is only told, with `message`
         return 'message' if '/chats/!' in (row['link'] or '') else 'mention'
     if row['source'] == 'noaa' and row['level'] == 'alert':
         return 'siren'
+    if row['source'] == 'sondes':
+        return 'notice'  # a balloon is news, not a warning: it comes at night too
     return 'warning'
 
 
@@ -291,12 +296,18 @@ def hub_stopping(system: bool) -> None:
 
 # copied from the stores of other processes ----------------------------------------------------------
 
+def _height(m: float) -> str:
+    return f'{m:,.0f} m' if m < 2000 else f'{m / 1000:.1f} km'
+
+
 class Watcher:
     def __init__(self, unit_states=None):
         # async () -> {service id: (name, state)}; given by main.py, which knows the services
         self.unit_states = unit_states
         self._mesh: sqlite3.Connection | None = None
         self._alerts: sqlite3.Connection | None = None
+        self._sondes: sqlite3.Connection | None = None
+        self._sonde_bursts: set[str] = set()  # the flights whose burst was told since the hub started
         self._services: dict[str, str] = {}
         self._units_at = 0.0
         self._beat_at = 0.0
@@ -305,7 +316,7 @@ class Watcher:
     async def run(self) -> None:
         import asyncio
         while True:
-            for step in (self.mesh, self.noaa, self.adsb):
+            for step in (self.mesh, self.noaa, self.adsb, self.sondes):
                 try:
                     await asyncio.to_thread(step)
                 except Exception:
@@ -361,11 +372,15 @@ class Watcher:
             if key not in mine:
                 mine[key] = meshdb._my_packets(db, key)
             mention = meshdb._is_mention(r, names_me, mine[key])
-            # from a channel only what answers us or names us: the rest of the chatter stays in Mesh
-            if not key.startswith('dm:') and not mention:
-                continue
             sender = meshdb._names_of(db, r['from_id']).get(r['from_id'], {})
             name = sender.get('long') or sender.get('short') or r['from_id'] or 'Unknown node'
+            # the rest of a channel's chatter is told, not recorded: a chime on the device as in the browser
+            # (user's rule 2026-12-19: both sound alike; a muted channel sounds only for a reply to us or our name)
+            if not key.startswith('dm:') and not mention:
+                if key not in mutes and r['rx_time'] > time.time() - NEWS_AGE:
+                    channel = channels.get(r['channel'], f"channel {r['channel']}") if key.startswith('ch:') else key[4:]
+                    tell('mesh', 'notice', f'{name} in {channel}', r['text'], f'#/mesh/chats/{key}', sound='message')
+                continue
             if key.startswith('dm:'):
                 title, level, link = f'{name}: direct message', 'notice', f'#/mesh/chats/{key[3:]}'
             else:
@@ -402,6 +417,50 @@ class Watcher:
                 f'{areas}' + (f' · until {until}' if until else ''), '#/noaa', key=f"noaa:{r['id']}", when=r['received'],
                 quiet=hazards.told(r['event'], [a.get('code', '') for a in json.loads(r['areas'] or '[]')]))
         set_state('noaa_id', rows[-1]['id'] if rows else cursor)
+
+    # Sondes: a weather balloon heard (told on the desktop), its burst and where it was lost (journal only).
+    # No cursor: each event has a key, so asking again adds nothing.
+    def sondes(self) -> None:
+        from . import sondesdb
+        if self._sondes is None:
+            if not sondesdb.DB_PATH.exists():
+                return
+            db = sqlite3.connect(f'file:{sondesdb.DB_PATH}?mode=ro', uri=True, timeout=5, check_same_thread=False)
+            db.row_factory = sqlite3.Row
+            self._sondes = db
+        db = self._sondes
+        now = time.time()
+        for r in db.execute('SELECT * FROM sondes WHERE last > ? ORDER BY first', (now - SONDES_SECONDS,)).fetchall():
+            link = f"#/sondes/flight/{r['id']}"
+            model = r['subtype'] or r['type'] or 'sonde'
+            # the serial in the key: a flight forgotten on the page and heard again is told again, a number
+            # given to another sonde after it is not mixed up with it
+            key = f"sonde:{r['id']}:{r['serial']}"
+            site = sondesdb.launch_site(r)
+            heard = [f"{model} on {r['freq'] / 1e6:.2f} MHz" if r['freq'] else model]
+            if r['first_alt'] is not None:
+                heard.append(f"first heard at {_height(r['first_alt'])}")
+            if site:
+                heard.append(f"launched from {site['name'].split(',')[0].split('(')[0].strip()}")
+            add('sondes', 'notice', f"Weather balloon {r['serial']} heard", ', '.join(heard) + '.', link, key=f'{key}:heard', when=r['first'])
+            fell = r['max_alt'] is not None and r['last_alt'] is not None and r['max_alt'] - r['last_alt'] > sondesdb.BURST_DROP_M
+            # a burst is told when the sonde was seen rising to it: first heard on its way down, its top is not known
+            rose = fell and r['first_alt'] is not None and r['max_alt'] - r['first_alt'] > sondesdb.BURST_DROP_M
+            if rose and key not in self._sonde_bursts:
+                # told once: the frames are read for it (the top itself may not have been heard, sondesdb.burst)
+                self._sonde_bursts.add(key)
+                frames = db.execute('SELECT time, alt, vel_v FROM frames WHERE sonde = ? ORDER BY time', (r['id'],)).fetchall()
+                top = sondesdb.burst(frames) or {'alt': r['max_alt'], 'time': r['max_alt_time'], 'heard': True}
+                title = f"burst at {_height(top['alt'])}" if top['heard'] else f"burst at about {_height(top['alt'])}"
+                text = 'It is falling now.' if top['heard'] else f"Heard up to {_height(r['max_alt'])}, then falling: the top itself was not heard."
+                add('sondes', 'info', f"Weather balloon {r['serial']} {title}", text, link, key=f'{key}:burst', when=top['time'])
+            if now - r['last'] > sondesdb.AIR_SECONDS:
+                frame = db.execute('SELECT dist FROM frames WHERE sonde = ? ORDER BY id DESC LIMIT 1', (r['id'],)).fetchone()
+                text = f"Last heard {'falling' if fell else 'rising'} at {_height(r['last_alt'])}" if r['last_alt'] is not None else 'Not heard any more'
+                if frame and frame['dist'] is not None:
+                    text += f", {frame['dist'] / 1000:.0f} km away"
+                add('sondes', 'info', f"Weather balloon {r['serial']} lost", f"{text}, after {r['frames']} frames.", link,
+                    key=f'{key}:lost', when=r['last'])
 
     # ADS-B: an aircraft squawking 7500 / 7600 / 7700 or reporting an emergency, while readsb runs
     def adsb(self) -> None:

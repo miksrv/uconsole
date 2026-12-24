@@ -126,6 +126,7 @@ STORAGE = [
     ('Tracks and GPS logs', ('tracks.db', 'gps-debug')),
     ('SDR recordings', ('sdr-recordings',)),
     ('Sensors', ('sensors.db',)),
+    ('Sondes', ('sondes.db', 'sondes-iq')),
     ('Journal and alerts', ('journal.db', 'alerts.db')),
     ('Hazards and area shapes', ('hazards', 'areas', 'hazards.json')),
 ]

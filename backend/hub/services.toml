@@ -58,6 +58,14 @@ url = "/#/sensors"
 uses = ["rtlsdr"]
 
 [[service]]
+id = "sondes"
+name = "Sondes"
+# Weather balloons on 400-406 MHz: finds a sonde on the chosen frequencies or anywhere in the band and logs every frame it sends (position, height, temperature, humidity, wind). Flights, the map and the log are on the Sondes page.
+units = ["uconsole-sondes.service"]
+url = "/#/sondes"
+uses = ["rtlsdr"]
+
+[[service]]
 id = "survey"
 name = "Radio survey"
 # Measures chosen bands along a track: noise floor, strongest signal, how busy. Starts and stops with a track recording when chosen in the track settings (Overview, Track card).
@@ -79,3 +87,5 @@ name = "Web console"
 units = ["uconsole-console.socket", "uconsole-console.service"]
 url = "/#/console"
 restore = false
+# not in the desktop widget (user's choice 2026-12-18: a shell is not something to switch on from there; Sondes took its row)
+widget = false

@@ -27,6 +27,8 @@ class Service:
     restore: bool = True
     fallback: bool = False
     hidden: bool = False
+    # false: no row in the desktop widget (the web console); the pages show the service as any other
+    widget: bool = True
 
     @property
     def armed_flag(self) -> Path:
@@ -210,6 +212,7 @@ async def describe(services: dict[str, Service], host: str) -> list[dict]:
             'restore': s.restore,
             'fallback': s.fallback,
             'hidden': s.hidden,
+            'widget': s.widget,
             'disabled': s.fallback and not s.armed_flag.exists(),
             'state': overall_state(units),
             'units': units,
