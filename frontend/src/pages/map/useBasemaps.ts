@@ -5,23 +5,21 @@ import { MAP_PREFS_KEY, readPrefs } from '../../lib/prefs'
 import { usePoll } from '../../lib/usePoll'
 import type { Basemap, Flavor } from '../../map/engine'
 import type { LngLat } from '../../map/geo'
+import { storedMap } from '../../map/stored'
 import type { TerrainShow } from '../../map/terrain'
 
-/** The one vector map: online while there is internet, else a map stored in Offline maps. */
+/** The one vector map: online while there is internet, else the areas stored in Offline maps. */
 const VECTOR = 'vector'
-
-const inside = ([lon, lat]: LngLat, [west, south, east, north]: [number, number, number, number]) =>
-    lon >= west && lon <= east && lat >= south && lat <= north
 
 /**
  * The maps to choose from. Stored vector maps are not choices of their own (user's choice 2026-12-16):
- * there is one "Vector map", drawn from the internet while the hub has it and from the uConsole without
- * it (the stored map around `near`, else the latest stored one). Stored maps are managed in Offline maps.
+ * there is one "Vector map", drawn from the internet while the hub has it and without it from all the
+ * stored areas together, as one map (map/stored.ts). Stored maps are managed in Offline maps.
  * Height tiles (`overlay`) are relief, never a basemap.
  */
-export const basemapList = (online: MapOnline | null | undefined, regions: MapRegion[], sources: TileSource[], near?: LngLat): Basemap[] => {
+export const basemapList = (online: MapOnline | null | undefined, regions: MapRegion[], sources: TileSource[], _near?: LngLat): Basemap[] => {
     const list: Basemap[] = []
-    const stored = (near && regions.find((r) => inside(near, r.bbox))) ?? [...regions].sort((a, b) => (b.downloaded ?? 0) - (a.downloaded ?? 0))[0]
+    const stored = storedMap(regions)
     if (online) {
         list.push({
             id: VECTOR,
@@ -36,10 +34,8 @@ export const basemapList = (online: MapOnline | null | undefined, regions: MapRe
             id: VECTOR,
             kind: 'vector',
             title: 'Vector map',
-            note: `No internet: the map stored on the uConsole (${stored.title ?? stored.name}, zoom ${stored.maxzoom}).`,
-            url: `/maps/${stored.name}.pmtiles`,
-            maxzoom: stored.maxzoom,
-            bbox: stored.bbox
+            note: `No internet: ${regions.length === 1 ? 'the area' : `all ${regions.length} areas`} stored in Offline maps, zoom ${stored.maxzoom}.`,
+            ...stored
         })
     }
     for (const s of sources.filter((s) => !s.overlay)) {
@@ -80,9 +76,9 @@ export const useBasemap = (): { basemap?: Basemap; flavor: Flavor; relief: Terra
     const ready = Boolean((maps.data || maps.error) && (tiles.data || tiles.error))
 
     return useMemo(() => {
-        const chosen = readPrefs<{ basemap?: string; flavor?: Flavor; relief?: Partial<TerrainShow>; view?: { center: LngLat } }>(MAP_PREFS_KEY, {})
+        const chosen = readPrefs<{ basemap?: string; flavor?: Flavor; relief?: Partial<TerrainShow> }>(MAP_PREFS_KEY, {})
         const sources = tiles.data?.sources ?? []
-        const list = basemapList(maps.data?.online, maps.data?.regions ?? [], sources, chosen.view?.center)
+        const list = basemapList(maps.data?.online, maps.data?.regions ?? [], sources)
         return {
             basemap: ready ? pickBasemap(list, chosen.basemap, sources) : undefined,
             flavor: chosen.flavor ?? 'auto',
