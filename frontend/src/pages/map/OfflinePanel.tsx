@@ -177,6 +177,22 @@ export const OfflinePanel: React.FC<Props> = ({
     // The heights stored with a map are part of that map: not a row of their own, counted in its size and
     // deleted with it. They are found by the map's name and area (the download gives both the same).
     const terrainSource = sources.find((s) => s.overlay)
+    // while they load, they and their vector map are one download: one size, one progress, one Cancel
+    const alive = (job: MapDownload | TileDownload) => job.state === 'running' || job.state === 'done'
+    const together =
+        running &&
+        vectorJob !== null &&
+        rasterJob?.source === 'terrain' &&
+        rasterJob.title === vectorJob.title &&
+        Math.abs(rasterJob.started - vectorJob.started) < 60 &&
+        alive(vectorJob) &&
+        alive(rasterJob)
+    const tileBytes = terrainSource?.tiles ? terrainSource.size / terrainSource.tiles : 40_000
+    const mapJob = together
+        ? { title: vectorJob.title, done: vectorJob.done + rasterJob.done * tileBytes, total: vectorJob.total + rasterJob.total * tileBytes }
+        : vectorJob?.state === 'running'
+          ? vectorJob
+          : undefined
     const heights = areas.filter((a) => a.source === 'terrain')
     const sameBox = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 1e-4)
     const heightsOf = (title: string | undefined, bbox: number[]) => heights.filter((h) => h.title === title && sameBox(h.bbox, bbox))
@@ -378,27 +394,34 @@ export const OfflinePanel: React.FC<Props> = ({
                         </Button>
                     </span>
                 </div>
-                {vectorJob?.state === 'running' && (
+                {mapJob && (
                     <div className='stack'>
                         <Meter
-                            value={(100 * vectorJob.done) / Math.max(vectorJob.total, 1)}
+                            value={(100 * mapJob.done) / Math.max(mapJob.total, 1)}
                             tone='ink'
                             label='Download'
                         />
                         <div className='row between'>
                             <span className='dim small'>
-                                {vectorJob.title}: {formatBytes(vectorJob.done)} of {formatBytes(vectorJob.total)}
+                                {mapJob.title}: {formatBytes(mapJob.done)} of {formatBytes(mapJob.total)}
                             </span>
                             <Button
                                 size='sm'
-                                onClick={() => void change('cancel', api.maps.cancel)}
+                                onClick={() =>
+                                    void change('cancel', () =>
+                                        Promise.all([
+                                            vectorJob?.state === 'running' && api.maps.cancel(),
+                                            together && rasterJob.state === 'running' && api.tiles.cancel()
+                                        ])
+                                    )
+                                }
                             >
                                 Cancel
                             </Button>
                         </div>
                     </div>
                 )}
-                {rasterJob?.state === 'running' && (
+                {!together && rasterJob?.state === 'running' && (
                     <div className='stack'>
                         <Meter
                             value={(100 * rasterJob.done) / Math.max(rasterJob.total, 1)}
@@ -446,11 +469,12 @@ export const OfflinePanel: React.FC<Props> = ({
                         <span className='dim small'>
                             Vector · {formatBytes(r.size + heightBytes(heightsOf(r.title ?? r.name, r.bbox)))} · zoom {r.maxzoom}
                             {r.downloaded ? ` · ${timeAgo(r.downloaded)}` : ''}
+                            {r.roads === 'missing' && ' · finishing when online'}
                         </span>
                     </button>
                     <Button
                         variant='ghost'
-                        className='close-btn'
+                        size='sm'
                         aria-label={`Delete ${r.title ?? r.name}`}
                         title='Delete'
                         onClick={() =>
@@ -484,7 +508,7 @@ export const OfflinePanel: React.FC<Props> = ({
                     </button>
                     <Button
                         variant='ghost'
-                        className='close-btn'
+                        size='sm'
                         aria-label={`Forget ${a.title}`}
                         title='Remove the outline. The tiles stay until the map source is cleared.'
                         onClick={() =>
