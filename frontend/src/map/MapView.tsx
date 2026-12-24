@@ -282,7 +282,10 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
                 const area = map.getContainer().getBoundingClientRect()
                 const margin = 10
                 const top = 60 // the page's buttons lie over the top of the map
-                const dy = box.bottom > area.bottom - margin ? box.bottom - area.bottom + margin : box.top < area.top + top ? box.top - area.top - top : 0
+                // a bar over the bottom (a route) must not cover the popup's buttons, if there is room for both
+                const bar = map.getContainer().parentElement?.querySelector('.map-drawbar')?.getBoundingClientRect().top ?? area.bottom
+                const bottom = box.height + top + margin < bar - area.top ? Math.min(bar, area.bottom) : area.bottom
+                const dy = box.bottom > bottom - margin ? box.bottom - bottom + margin : box.top < area.top + top ? box.top - area.top - top : 0
                 const dx = box.right > area.right - margin ? box.right - area.right + margin : box.left < area.left + margin ? box.left - area.left - margin : 0
                 if ((dx || dy) && box.height + top + margin < area.height) {
                     map.panBy([dx, dy], { duration: 250 })
