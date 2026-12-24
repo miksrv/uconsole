@@ -393,9 +393,7 @@ strong {
     gap: 2px;
 }
 .foot-btn.btn {
-    width: 24px;
-    height: 24px;
-    padding: 0;
+    --btn-h: 24px;
     color: var(--text-dim);
 }
 /* Screen and speaker (components/DeviceControls.tsx): an icon each, a popover with a slider */
@@ -424,10 +422,7 @@ strong {
     min-width: 0;
 }
 .ctl-toggle.btn {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    flex: none;
+    --btn-h: 30px;
 }
 .ctl-value {
     flex: none;
@@ -982,6 +977,12 @@ dialog.modal.wide[open] {
         opacity: 0.45;
     }
 }
+@media (prefers-reduced-motion: reduce) {
+    .skeleton,
+    .chart-wait {
+        animation: none;
+    }
+}
 .chart-legend {
     display: flex;
     flex-wrap: wrap;
@@ -1174,6 +1175,12 @@ button:hover,
     background: var(--surface-2);
     text-decoration: none;
 }
+/* One height for every button of a size, whatever is in it: an icon, words or both. A special button sets
+   `--btn-h`, never a width and a height of its own. */
+.btn {
+    --btn-h: 32px;
+    min-height: var(--btn-h);
+}
 .btn.primary {
     background: var(--ink);
     border-color: var(--ink);
@@ -1184,6 +1191,16 @@ button:hover,
 }
 .btn.danger {
     color: var(--red);
+}
+/* a switch that is on, drawn by its icon: the outline icon filled (Favorite) */
+.btn.icon-filled svg:not(.spin),
+svg.icon-filled {
+    fill: currentColor;
+}
+/* a small mark after a name in a row (a favorite's star): its own box, so a long name never squeezes it */
+.row-mark {
+    display: inline-flex;
+    flex: none;
 }
 /* Start of something that costs (takes shared hardware): green, where its Stop is while it runs. */
 /* an icon-only Stop button: the square is red, the button stays plain */
@@ -1242,24 +1259,30 @@ button:disabled,
     outline-offset: 2px;
 }
 .btn.sm {
+    --btn-h: 26px;
     padding: 3px 9px;
     font-size: 11.5px;
-    min-height: 24px;
+}
+/* only an icon (`Button` sets the class): a square, never stretched; only buttons with words may fill a row */
+.btn.btn.icon-only {
+    flex: none;
+    width: var(--btn-h);
+    height: var(--btn-h);
+    padding: 0;
+}
+/* docked to a field or beside one: a square of the field's height */
+.input-join > .btn.btn.icon-only,
+.row:has(> input, > select, > textarea) > .btn.btn.icon-only {
+    width: auto;
+    height: auto;
+    aspect-ratio: 1;
 }
 /* A button beside a field is the field's height. */
 .row:has(> input, > select, > textarea) > .btn {
     align-self: stretch;
 }
-.icon-btn.btn {
-    width: 32px;
-    height: 32px;
-    padding: 0;
-}
 .close-btn.btn {
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    flex-shrink: 0;
+    --btn-h: 28px;
 }
 .btn-group {
     display: inline-flex;
@@ -1607,9 +1630,7 @@ input[type='range'] {
     top: 50%;
     right: 4px;
     transform: translateY(-50%);
-    width: 28px;
-    height: 28px;
-    padding: 0;
+    --btn-h: 28px;
 }
 
 /* A message inside a page. */
@@ -2203,9 +2224,7 @@ a.row-link:hover {
     position: absolute;
     right: 16px;
     bottom: 12px;
-    width: 38px;
-    height: 38px;
-    padding: 0;
+    --btn-h: 38px;
     border-radius: 50%;
     background: var(--surface);
     box-shadow: var(--shadow);
@@ -2397,11 +2416,7 @@ a.row-link:hover {
     border-radius: var(--radius-sm);
 }
 .ai-send.btn {
-    flex: none;
-    width: 40px;
-    height: 40px;
-    min-height: 40px;
-    padding: 0;
+    --btn-h: 40px;
     border-radius: var(--radius-sm);
 }
 .ai-composer-hint {
@@ -2504,9 +2519,7 @@ a.row-link:hover {
     top: 170px;
 }
 .map-draw .btn {
-    width: 34px;
-    height: 34px;
-    padding: 0;
+    --btn-h: 34px;
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -2545,6 +2558,61 @@ a.row-link:hover {
     width: max-content;
     flex-wrap: nowrap;
 }
+/* a route: being computed, ready, failed, or waiting for its start */
+.route-bar .drawbar-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    /* narrower than this the buttons go under the text */
+    flex: 1 1 160px;
+    min-width: 0;
+}
+.route-bar button.link {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.route-elapsed {
+    font-variant-numeric: tabular-nums;
+}
+.route-to {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* a line of its own under the figures: it never makes the bar wider than they do */
+.route-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 0;
+    min-width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+}
+/* On foot / Bike / Car in a popup: one block of three */
+.route-ways {
+    display: flex;
+    gap: 5px;
+}
+/* actions of their own, not joined: a joined row reads as a switch */
+.route-ways .btn {
+    flex: 1 1 auto;
+    padding-inline: 5px;
+    white-space: nowrap;
+}
+/* beside an open window of the map, not under it (a phone's window is a sheet over the map) */
+@media (min-width: 901px) {
+    /* one line, as wide as it needs; on a phone the bar takes the width of the screen */
+    .map-drawbar.route-bar {
+        width: max-content;
+    }
+    .map-page:has(.map-window) .map-drawbar.route-bar {
+        left: calc((100% - 372px) / 2);
+        max-width: calc(100% - 396px);
+    }
+}
 .drawbar-figures {
     color: var(--text-2);
 }
@@ -2576,6 +2644,49 @@ a.row-link:hover {
     max-width: calc(100vw - 48px);
     padding: 8px 12px 12px;
     font-size: 12.5px;
+}
+/* the popup of a cluster: what sits on one spot, a row each */
+.cluster-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 264px;
+    margin: 0 -6px;
+    overflow-y: auto;
+}
+/* a plain line, not a button: none of the button's edge, shadow, radius or single line */
+.cluster-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 6px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    color: var(--text);
+    font: inherit;
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+}
+.cluster-row:hover {
+    background: var(--surface-3);
+}
+.cluster-row .dot {
+    flex: none;
+}
+/* the whole name, on two lines if it must */
+.cluster-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.cluster-note {
+    flex: none;
+    white-space: nowrap;
 }
 .popup-head {
     display: flex;
@@ -2650,9 +2761,33 @@ button.link:hover {
     text-decoration: underline;
 }
 .swatches {
+    display: grid;
+    grid-template-columns: repeat(10, 20px);
+    justify-content: space-between;
+    gap: 5px 0;
+}
+/* a point of the user as the map shows it: a rounded square in its colour, its icon inside */
+.place-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+}
+.place-name {
     display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
+    gap: 8px;
+}
+.place-name input {
+    flex: 1;
+    min-width: 0;
+}
+.place-name button {
+    flex: none;
+    justify-content: center;
+    padding: 0 8px;
 }
 .swatch {
     width: 20px;
@@ -2801,6 +2936,13 @@ div.heard-rows.dim {
     }
     .tracks-actions .tool-label {
         display: none;
+    }
+    /* with its words hidden a button is an icon: a square, like `.icon-only` */
+    :is(.tracks-actions, .map-tools) .btn:has(> .tool-label) {
+        flex: none;
+        width: var(--btn-h);
+        height: var(--btn-h);
+        padding: 0;
     }
 }
 .map-window-head .close-btn:first-child {
@@ -3143,15 +3285,20 @@ div.heard-rows.dim {
         font-size: 18px;
     }
     /* touch: controls big enough to hit */
-    .btn,
+    .btn {
+        --btn-h: 34px;
+    }
     .tabs button {
         min-height: 34px;
     }
     .btn.sm {
-        min-height: 30px;
+        --btn-h: 30px;
     }
-    .foot-btn.btn {
-        width: 34px;
+    .close-btn.btn,
+    .ctl-toggle.btn,
+    .foot-btn.btn,
+    .input-action.btn {
+        --btn-h: 34px;
     }
     input,
     select,
@@ -3287,6 +3434,11 @@ div.heard-rows.dim {
 /* map windows scroll inside themselves, never past the map */
 .map-window > .pane-body {
     overflow-y: auto;
+}
+/* over a list it keeps its height: the list alone scrolls */
+.map-window > .pane-body:has(+ .rows) {
+    flex: none;
+    overflow: visible;
 }
 .pick:disabled {
     opacity: 0.6;
@@ -3469,12 +3621,15 @@ table.packet-log thead th {
     text-align: right;
 }
 .node-chart {
-    height: 180px;
+    height: 160px;
     display: flex;
 }
 .node-chart > .chart-body {
     flex: 1;
     min-width: 0;
+    /* as tall as its box, not the 180 px of a card's chart */
+    height: auto;
+    margin: 4px 0 0;
 }
 .node-detail h2 {
     margin: 18px 0 8px;
@@ -3482,6 +3637,26 @@ table.packet-log thead th {
 .node-detail .toolbar {
     margin-top: 14px;
 }
+/* the node window: what it is now (heard, signal, battery, weather) over the tabs */
+.node-now {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    margin-bottom: 16px;
+}
+.node-detail > .tabs {
+    flex: none;
+    align-self: flex-start;
+    margin-bottom: 14px;
+}
+.node-charts-head {
+    margin-bottom: 8px;
+}
+.node-chart-block + .node-chart-block {
+    margin-top: 14px;
+}
+
 .route {
     padding: 6px 0;
     font-size: 12.5px;
@@ -3570,7 +3745,8 @@ table.packet-log thead th {
     transition: opacity 0.15s;
 }
 .bubble-row:hover > .bubble-actions,
-.bubble-row:focus-within > .bubble-actions {
+.bubble-row:focus-within > .bubble-actions,
+.bubble-actions:has([aria-expanded='true']) {
     opacity: 1;
 }
 @media (hover: none) {
@@ -3628,10 +3804,6 @@ table.packet-log thead th {
     opacity: 1;
     cursor: default;
 }
-.reaction.add {
-    border-style: dashed;
-    background: transparent;
-}
 .reply-bar {
     display: flex;
     align-items: center;
@@ -3643,28 +3815,70 @@ table.packet-log thead th {
     font-size: 12px;
     color: var(--text-2);
 }
-.emoji-panel {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
-    gap: 2px;
-    max-height: 150px;
-    overflow-y: auto;
-    padding: 6px;
+/*
+ * components/EmojiPicker.tsx: 9 cells of 32 px in a row; `short` is one row, its last cell the arrow that
+ * opens the rest. An emoji is about 22 px wide, so 5 px of its cell are free on each side: with the 5 px
+ * around the cells there are 10 px everywhere, between two emoji and from an emoji to the edge.
+ */
+.emoji-pop {
+    position: fixed;
+    z-index: 60;
+    width: 300px;
+    padding: 5px;
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
 }
-.emoji-panel button {
-    padding: 4px 0;
+.emoji-pop input[type='search'] {
+    width: calc(100% - 10px);
+    margin: 5px;
+}
+.emoji-list {
+    height: 220px;
+    /* the scroll bar takes the free 5 px at the right edge, so the cells keep their place */
+    margin-right: -5px;
+    overflow: hidden scroll;
+    overscroll-behavior: contain;
+}
+.emoji-list::-webkit-scrollbar {
+    width: 5px;
+}
+.emoji-list::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: var(--border-strong);
+}
+.emoji-list hr {
+    margin: 5px;
+    border: 0;
+    border-top: 1px solid var(--border-strong);
+}
+.emoji-list > .dim {
+    padding: 5px;
+}
+.emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(9, 32px);
+}
+.emoji-grid button {
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
     box-shadow: none;
     font-size: 18px;
-    line-height: 1.3;
+    line-height: 1;
 }
-.emoji-panel button:hover {
+.emoji-grid button.active,
+.emoji-grid button:hover {
     background: var(--surface-3);
+}
+.emoji-grid .emoji-more {
+    color: var(--text-2);
 }
 
 /* the mesh map: the map page, inside a card */
@@ -3970,13 +4184,34 @@ label.setting-row:hover {
     .mesh-feed {
         display: none;
     }
-    /* the mesh map on a phone: pinch to zoom, the figures across the bottom */
-    .mesh-map .maplibregl-ctrl-top-left {
-        display: none;
-    }
+    /* the mesh map on a phone: the tools on one line, the figures under them, then the zoom (as on the Map page) */
     .mesh-map .map-tools {
         left: 12px;
         justify-content: flex-start;
+        flex-wrap: nowrap;
+    }
+    .mesh-map .map-tools > * {
+        flex: none;
+    }
+    /* as high as the tabs on their line */
+    .mesh-map .map-tools .btn {
+        --btn-h: 40px;
+    }
+    .mesh-map .map-tools select {
+        min-width: 0;
+        flex: 0 1 auto;
+    }
+    /* the figures on one line (the longest link is left out): the zoom and my position sit under it */
+    .mesh-map .map-status {
+        flex-wrap: nowrap;
+        overflow: hidden;
+        white-space: nowrap;
+    }
+    .mesh-map .maplibregl-ctrl-top-left {
+        top: 102px;
+    }
+    .mesh-map .map-draw.map-home {
+        top: 216px;
     }
     .mesh-map .map-status {
         top: 58px;
@@ -4053,8 +4288,20 @@ label.setting-row:hover {
 .popup-actions .btn {
     flex: 1;
 }
+/* the ways to go need a row of their own */
+.popup-actions:has(.route-ways) {
+    flex-wrap: wrap;
+}
+.popup-actions .route-ways {
+    flex: 1 0 100%;
+}
+.popup-actions .route-ways .btn {
+    flex: 1 1 auto;
+}
 dialog.modal.wide:has(.node-detail) {
     width: min(940px, calc(100vw - 32px));
+    /* one height for every tab: the window does not jump when a tab is picked, a long table scrolls inside */
+    height: min(680px, calc(100dvh - 32px));
 }
 .coords-inline {
     display: inline;
@@ -4218,13 +4465,23 @@ dialog.modal.wide:has(.node-detail) {
     text-decoration-style: solid;
 }
 
-/* the node window scrolls inside: head and buttons stay */
+/* the node window: head, figures, tabs and buttons stay; the tab's content (.node-tab) scrolls inside */
 .modal-body.node-detail {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.node-tab {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     /* only its tables scroll sideways (.table-scroll), never the window */
     overflow-x: hidden;
+}
+.node-tab > p {
+    margin: 0 0 8px;
 }
 /* two cards side by side, as tall as each other */
 .grid-2.even {
@@ -4641,6 +4898,8 @@ table.compact.pass-table th {
     overflow: hidden;
 }
 .sdr-tune > .btn {
+    /* inside the block's own outline */
+    --btn-h: 30px;
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -4845,6 +5104,189 @@ table.compact.pass-table th {
     flex: 1 1 130px;
     max-width: 220px;
 }
+/* the Keys window: the keys on the left, each drawn as a key cap with its words right after it; the mouse on the right, in words */
+.sdr-keys {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 28px;
+    font-size: 12.5px;
+}
+.sdr-key {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 5px 0;
+}
+.sdr-key-caps {
+    display: flex;
+    gap: 4px;
+    flex: none;
+}
+.sdr-key.mouse {
+    display: block;
+}
+.sdr-key.mouse strong {
+    display: block;
+}
+.sdr-keys kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 7px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-bottom-width: 3px;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-sm);
+    white-space: nowrap;
+}
+@media (max-width: 640px) {
+    .sdr-keys {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+/* the waterfall and, next to it, the Decoder view (pages/sdr/DecoderView.tsx) */
+.sdr-stage {
+    flex: 1;
+    min-height: 160px;
+    display: flex;
+}
+.sdr-stage > .sdr-scope {
+    min-width: 0;
+}
+.sdr-decode-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+.sdr-decode-title:hover {
+    color: var(--blue);
+}
+.sdr-dv {
+    width: 320px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12.5px;
+}
+.sdr-dv-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+}
+.sdr-dv-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.sdr-dv-note {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+}
+/* the same Decoder in a window (Sondes, Sensors): the window scrolls, the pictures take its width */
+.sdr-dv-modal {
+    padding: 0;
+}
+.sdr-dv-modal .sdr-dv-body {
+    overflow: visible;
+    padding: 8px 20px 16px;
+    font-size: 13px;
+}
+.sdr-dv-label {
+    margin-top: 8px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+.sdr-dv-wave,
+.sdr-dv-bits {
+    width: 100%;
+    flex: none;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+.sdr-dv-wave {
+    height: 72px;
+}
+.sdr-dv-bits {
+    height: 150px;
+    image-rendering: pixelated;
+}
+.sdr-dv-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.sdr-dv-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-dim);
+}
+.sdr-dv-step i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    flex: none;
+}
+.sdr-dv-step.on {
+    color: var(--text);
+}
+.sdr-dv-step.on i {
+    background: var(--green);
+    border-color: var(--green);
+}
+.sdr-dv-step strong {
+    margin-left: auto;
+    font-weight: 600;
+}
+.sdr-dv-fields {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 12px;
+    margin: 0;
+}
+.sdr-dv-fields dt {
+    color: var(--text-dim);
+}
+.sdr-dv-fields dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+    .sdr-stage {
+        flex-direction: column;
+    }
+    .sdr-dv {
+        width: auto;
+        max-height: 45%;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+    }
+}
 .sdr-help {
     margin-left: auto;
 }
@@ -4999,6 +5441,10 @@ table.compact.pass-table th {
     max-width: 100%;
 }
 /* "What is this?": the measured signal, then the guesses as rows */
+/* "What is this?": a little wider than a plain window, its lines of guesses are long */
+dialog.modal:has(.sdr-identify) {
+    width: min(560px, calc(100vw - 32px));
+}
 .sdr-identify {
     display: flex;
     flex-direction: column;
@@ -5877,4 +6323,92 @@ dialog.modal.wide.track-settings-dialog {
 .sensors-table tr.fresh .sensor-ago {
     color: var(--green);
     font-weight: 600;
+}
+
+/* Sondes: the flights table and the frame log (tables like the Sensors ones) */
+.sondes-table td:first-child,
+.sondes-table th:first-child,
+.sondes-log td:first-child,
+.sondes-log th:first-child {
+    padding-left: 16px;
+}
+.sondes-table td:last-child,
+.sondes-table th:last-child,
+.sondes-log td:last-child,
+.sondes-log th:last-child {
+    padding-right: 16px;
+}
+.sondes-table td.num,
+.sondes-table th.num,
+.sondes-log td.num,
+.sondes-log th.num {
+    text-align: right;
+    white-space: nowrap;
+}
+.sondes-table .ellipsis-cell {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sondes-table tr.fresh td:first-child {
+    box-shadow: inset 3px 0 0 var(--green);
+}
+/* a flight's page: what is known about it in a column that scrolls, its map beside it for the whole height */
+.flight-page {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+.flight-side {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px var(--page-pad);
+    border-right: 1px solid var(--border);
+}
+.flight-side > * {
+    flex-shrink: 0;
+}
+.flight-side h2 {
+    margin: 0;
+}
+.flight-facts .kv > span:first-child {
+    width: 110px;
+}
+/* the files of raw signal: the rows of the SDR recordings, inside the column's own margin */
+.flight-samples {
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+.flight-map {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+.flight-map > * {
+    flex: 1;
+    min-width: 0;
+}
+/* a narrow screen: one column that scrolls as a whole, the map on top of it */
+@media (max-width: 900px) {
+    .flight-page {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+    }
+    .flight-side {
+        overflow: visible;
+        border-right: 0;
+    }
+    .flight-map {
+        order: -1;
+        flex: none;
+        height: 280px;
+        border-bottom: 1px solid var(--border);
+    }
 }
