@@ -61,7 +61,7 @@ export const TrackRow: React.FC<{
             </Button>
             <Button
                 variant='ghost'
-                className='close-btn'
+                size='sm'
                 aria-label={`Delete ${track.name}`}
                 title='Delete'
                 onClick={() => void remove()}

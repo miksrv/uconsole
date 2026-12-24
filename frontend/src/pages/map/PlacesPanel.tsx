@@ -1,10 +1,13 @@
-import React from 'react'
+import React, { useState } from 'react'
 
 import { Icon } from '../../components/Icon'
 import { Button, Empty, useConfirm, useToast } from '../../components/ui'
-import { api, type Place, type PlaceCollection, type PlaceKind } from '../../lib/api'
+import { api, type Place, type PlaceCollection, type PlaceKind, type RouteSummary } from '../../lib/api'
+import { timeAgo } from '../../lib/format'
 import type { CoordFormat } from '../../map/geo'
 import { KIND_COLOR } from '../../map/colors'
+import { PlaceMark } from '../../map/placeIcons'
+import { profileOf, routeFigures } from './useRoute'
 import { KIND_LABEL, measureOf } from './util'
 
 interface Props {
@@ -14,6 +17,11 @@ interface Props {
     onSelect: (place: Place) => void
     onChanged: () => void
     onImport: () => void
+    /** the last routes made, the newest first; shown only when there are some */
+    history: RouteSummary[]
+    /** the one on the map now */
+    active?: RouteSummary['id']
+    onOpenRoute: (route: RouteSummary) => void
 }
 
 const GROUPS: { kind: PlaceKind; title: string }[] = [
@@ -23,15 +31,29 @@ const GROUPS: { kind: PlaceKind; title: string }[] = [
 ]
 
 /** Everything the user put on the map, with import and export. */
-export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onSelect, onChanged, onImport }) => {
+export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onSelect, onChanged, onImport, history, active, onOpenRoute }) => {
     const confirm = useConfirm()
     const toast = useToast()
     const places = collection?.features ?? []
+    const [saving, setSaving] = useState<RouteSummary['id']>()
+
+    const saveRoute = async (route: RouteSummary) => {
+        setSaving(route.id)
+        try {
+            await api.route.save(route.id)
+            onChanged()
+            toast('Saved to Places')
+        } catch (e) {
+            toast((e as Error).message, 'error')
+        } finally {
+            setSaving(undefined)
+        }
+    }
 
     return (
         <>
             <div className='pane-body'>
-                <div className='row wrap'>
+                <div className='tracks-actions'>
                     <Button
                         icon='upload'
                         title='Add points, routes, areas and tracks from a GPX, KML or GeoJSON file'
@@ -42,7 +64,7 @@ export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onS
                     <Button
                         icon='download'
                         href='/api/features/export?format=gpx'
-                        title='Everything as one GPX file: for other navigators and apps'
+                        title='Everything as one GPX file: for other navigators and apps. GPX has no areas: they become closed routes'
                         disabled={!places.length}
                     >
                         GPX
@@ -55,10 +77,7 @@ export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onS
                         GeoJSON
                     </Button>
                 </div>
-                <div className='dim small'>
-                    Right-click the map to save a point. Draw a route or an area with the tools on the left. GPX has no areas: they are
-                    exported as closed routes.
-                </div>
+                <div className='dim small'>Right-click the map to add a point.</div>
             </div>
             <div className='rows'>
                 {GROUPS.map(({ kind, title }) => {
@@ -84,10 +103,17 @@ export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onS
                                         onClick={() => onSelect(place)}
                                     >
                                         <span className='row'>
-                                            <i
-                                                className='dot'
-                                                style={{ background: place.properties.color || KIND_COLOR[kind] }}
-                                            />
+                                            {kind === 'point' ? (
+                                                <PlaceMark
+                                                    color={place.properties.color}
+                                                    icon={place.properties.icon}
+                                                />
+                                            ) : (
+                                                <i
+                                                    className='dot'
+                                                    style={{ background: place.properties.color || KIND_COLOR[kind] }}
+                                                />
+                                            )}
                                             <span className='ellipsis'>{place.properties.name}</span>
                                         </span>
                                         <span className='dim small ellipsis'>{measureOf(place, format)}</span>
@@ -101,7 +127,7 @@ export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onS
                                     </Button>
                                     <Button
                                         variant='ghost'
-                                        className='close-btn'
+                                        size='sm'
                                         aria-label={`Delete ${place.properties.name}`}
                                         title='Delete'
                                         onClick={async () => {
@@ -131,6 +157,40 @@ export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onS
                     )
                 })}
                 {collection && places.length === 0 && <Empty>Nothing saved yet.</Empty>}
+                {history.length > 0 && <div className='rows-title'>Last routes · {history.length}</div>}
+                {history.map((route) => (
+                    <div
+                        key={route.id}
+                        className={`pick-row${route.id === active ? ' active' : ''}`}
+                    >
+                        <button
+                            type='button'
+                            className='pick'
+                            aria-pressed={route.id === active}
+                            title='Show on the map'
+                            onClick={() => onOpenRoute(route)}
+                        >
+                            <span className='row'>
+                                <Icon
+                                    name={profileOf(route.profile).icon}
+                                    size={14}
+                                />
+                                <span className='ellipsis'>{route.label}</span>
+                            </span>
+                            <span className='dim small ellipsis'>
+                                {routeFigures(route)} · {timeAgo(route.created)}
+                            </span>
+                        </button>
+                        <Button
+                            size='sm'
+                            busy={saving === route.id}
+                            title='Keep it in Places as a route'
+                            onClick={() => void saveRoute(route)}
+                        >
+                            Save
+                        </Button>
+                    </div>
+                ))}
             </div>
         </>
     )
