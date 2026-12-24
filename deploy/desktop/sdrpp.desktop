@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=SDR++ Brown
+Comment=SDR receiver (takes the dongle from the hub, gives it back on exit)
+Exec=/usr/local/bin/uconsole-sdr-run "SDR++" sdrpp
+Icon=/usr/share/sdrpp/icons/sdrpp.png
+Terminal=false
+Type=Application
+Categories=HamRadio;AudioVideo;

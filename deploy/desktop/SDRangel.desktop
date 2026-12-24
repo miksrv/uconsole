@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=SDRangel
+Comment=SDR receiver (takes the dongle from the hub, gives it back on exit)
+Exec=/usr/local/bin/uconsole-sdr-run "SDRangel" /opt/install/sdrangel/bin/sdrangel
+Icon=/opt/install/sdrangel/share/icons/hicolor/scalable/apps/sdrangel_icon.svg
+Terminal=false
+Type=Application
+Categories=HamRadio;AudioVideo;
