@@ -18,6 +18,7 @@ LORA_SPI = Path('/dev/spidev1.0')   # exists only with dtoverlay=spi1-1cs in con
 GPS_PORT = Path('/dev/ttyS0')
 TIMESYNC = Path('/run/systemd/timesync/synchronized')
 GPS_SILENT_SECONDS = 15
+BOOT_GRACE_SECONDS = 180  # after a boot the hub brings Mesh back and NTP syncs within about a minute
 
 _mesh = None
 
@@ -185,14 +186,29 @@ def summary(checks: list[dict]) -> str:
     return 'fail' if 'fail' in states else 'warn' if 'warn' in states else 'ok'
 
 
+def _uptime() -> float:
+    try:
+        return float(Path('/proc/uptime').read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return BOOT_GRACE_SECONDS
+
+
 def journal_changes(checks: list[dict]) -> None:
-    """Called by the journal watcher: a line when a check goes bad, and when it is fine again."""
+    """Called by the journal watcher: a line when a check goes bad, and when it is fine again.
+
+    Right after a boot a check that is bad is not told yet: the first run came before the hub restored Mesh
+    and before NTP synced, and every boot gave a "LoRa radio: problem" alert and a "Clock: problem" fixed a
+    minute later. The check keeps its old state until the grace is over; still bad then, it is told."""
     before = journal.get_state('health', {})
     now = {c['id']: c['state'] for c in checks}
+    booting = _uptime() < BOOT_GRACE_SECONDS
     for c in checks:
         if c['id'] == 'shutdown':
             continue  # the journal has the power loss itself
         was = before.get(c['id'])
+        if booting and c['state'] in ('warn', 'fail'):
+            now[c['id']] = was
+            continue
         if c['state'] in ('warn', 'fail') and was != c['state']:
             journal.add('system', 'alert' if c['state'] == 'fail' else 'warning', f"{c['label']}: problem", c['text'], c['link'] or '#/')
         elif c['state'] == 'ok' and was in ('warn', 'fail'):

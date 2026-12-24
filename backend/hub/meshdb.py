@@ -303,6 +303,8 @@ def status(db: sqlite3.Connection) -> dict:
         # what asks for attention: every unread message of a chat that is not muted, and in a muted one
         # only what answers us or names us (as Telegram counts them)
         'unread': sum(s['mentions'] if key in mutes else s['unread'] for key, s in summary.items()),
+        # every unread message, muted chats included: the sidebar's count (gray while nothing above asks for attention)
+        'unreadAll': sum(s['unread'] for s in summary.values()),
         'last': last_dict,
         'requests': requests(db),
     }

@@ -26,6 +26,11 @@ export interface LineSpec {
     t: number[]
     /** seconds between points; a longer pause is drawn as a gap */
     step: number
+    /**
+     * Draw the line across pauses, with a dot on the readings next to one: for what is heard only now and then
+     * (a sensor passed once a day), where breaking the line would leave nothing of it.
+     */
+    join?: boolean
     /** width of the time window, ending now */
     seconds: number
     series: LineSeries[]
@@ -73,9 +78,29 @@ const clock = (ms: number, seconds = false) =>
         ...(seconds ? { second: '2-digit' } : {})
     })
 
-/** [time, value] pairs with a null where samples are missing, so the line breaks instead of bridging the pause. */
+const DAY = 24 * 3600 * 1000
+
+/** "Dec 17" */
+const day = (ms: number) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' })
+
+/** A label of the time axis: over more than a day the midnights are dates, or the clock alone would say nothing. */
+const tick = (ms: number, span: number) => {
+    const at = new Date(ms)
+    if (span > DAY * 1.05 && at.getHours() === 0 && at.getMinutes() === 0) {
+        return day(ms)
+    }
+    // a short stretch (little history yet): the labels need seconds to differ
+    return clock(ms, span < 5 * 60 * 1000)
+}
+
+/** [time, value] pairs with a null where samples are missing, so the line breaks instead of bridging the pause (`join`: the readings alone). */
 const points = (spec: LineSpec, values: (number | null)[]) => {
     const data: [number, number | null][] = []
+    if (spec.join) {
+        // no nulls at all: the tooltip snaps to the nearest point, and a null has nothing to show
+        spec.t.forEach((t, i) => values[i] !== null && data.push([t * 1000, values[i]]))
+        return data
+    }
     spec.t.forEach((t, i) => {
         if (i > 0 && t - spec.t[i - 1] > spec.step * 2.5) {
             data.push([(spec.t[i - 1] + spec.step) * 1000, null])
@@ -118,8 +143,7 @@ function option(spec: LineSpec): echarts.EChartsCoreOption {
             splitLine: { show: false },
             // five labels across, whatever the range
             minInterval: (end - start) / 5,
-            // a short stretch (little history yet): the labels need seconds to differ
-            axisLabel: { color: dim, fontSize: 11, hideOverlap: true, formatter: (ms: number) => clock(ms, end - start < 5 * 60 * 1000) }
+            axisLabel: { color: dim, fontSize: 11, hideOverlap: true, formatter: (ms: number) => tick(ms, end - start) }
         },
         yAxis: [
             {
@@ -160,8 +184,9 @@ function option(spec: LineSpec): echarts.EChartsCoreOption {
                 if (!rows.length) {
                     return ''
                 }
+                const at = rows[0].value[0]
                 return [
-                    `<div class="chart-tip-head">${clock(rows[0].value[0], spec.step < 60)}</div>`,
+                    `<div class="chart-tip-head">${end - start > DAY * 1.05 ? `${day(at)}, ` : ''}${clock(at, spec.step < 60)}</div>`,
                     ...rows
                         .filter((r) => r.value[1] !== null)
                         .map((r) => {
@@ -176,8 +201,14 @@ function option(spec: LineSpec): echarts.EChartsCoreOption {
             // a line needs two points: a lone reading or two are drawn as dots, and so is a reading alone between
             // two gaps (a node heard once after a long pause), which would otherwise not show at all
             const few = s.values.filter((v) => v !== null).length < 3
-            const alone = data.map(
-                ([, v], i) => v !== null && (i === 0 || data[i - 1][1] === null) && (i === data.length - 1 || data[i + 1][1] === null)
+            // `join`: a pause is what shows as one on this chart (a hundredth of its width), so a sensor heard every
+            // few minutes stays a plain line
+            const pause = Math.max(spec.step * 2500, (end - start) / 100)
+            const paused = (i: number) => i > 0 && i < data.length && data[i][0] - data[i - 1][0] > pause
+            const alone = data.map(([, v], i) =>
+                spec.join
+                    ? paused(i) || paused(i + 1)
+                    : v !== null && (i === 0 || data[i - 1][1] === null) && (i === data.length - 1 || data[i + 1][1] === null)
             )
             const dots = few || alone.some(Boolean)
             return {

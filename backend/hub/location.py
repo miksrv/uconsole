@@ -26,6 +26,13 @@ SAVE_EVERY_S = 300
 RECEIVER_MOVE_M = 20000
 LIVE_EVERY_S = 1
 LIVE_FRESH_S = 10
+# A service that needs the GPS awake while it runs (Sensors: every packet gets the fix of its moment) says so
+# with a file named after it here, touched every HOLD_EVERY_S; the GPS follower stays awake while one is fresher
+# than HOLD_FRESH_S (a daemon killed without cleaning up lets go by itself). Several at once are fine, and a track
+# or Live keep the GPS awake on their own besides.
+HOLD_DIR = RUN_DIR / 'gps-hold'
+HOLD_EVERY_S = 30
+HOLD_FRESH_S = 90
 FIX_MODES = {0: 'unknown', 1: 'no fix', 2: '2D', 3: '3D'}
 
 
@@ -100,6 +107,28 @@ def put_live(fix: dict) -> None:
                                      'time': fix['received']})
     except OSError:
         pass
+
+
+def hold(name: str) -> None:
+    """Keep the GPS awake for the next HOLD_FRESH_S: called by the holder at its start and every HOLD_EVERY_S."""
+    try:
+        HOLD_DIR.mkdir(exist_ok=True)
+        (HOLD_DIR / name).write_text(str(time.time()))
+    except OSError:
+        pass
+
+
+def release(name: str) -> None:
+    (HOLD_DIR / name).unlink(missing_ok=True)
+
+
+def holders() -> list[str]:
+    """Who holds the GPS awake now (a look at a directory in RAM, no process)."""
+    now = time.time()
+    try:
+        return sorted(p.name for p in HOLD_DIR.iterdir() if now - p.stat().st_mtime < HOLD_FRESH_S)
+    except OSError:
+        return []
 
 
 def live(max_age: float = LIVE_FRESH_S) -> dict | None:

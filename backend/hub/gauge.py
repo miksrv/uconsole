@@ -2,7 +2,8 @@
 
 The AXP221 percent (`capacity` in sysfs) stays at 100 for a long time: on 2026-12-15 the device
 gave about 5 Wh (a fifth of the pack) over 80 minutes in a backpack and the chip still said 100.
-Its coulomb counter registers stay at zero, so the chip seems to go by voltage only.
+Its coulomb counter (registers 0xE2/0xE3) can stand above the pack's capacity (0xE0/0xE1), and the
+percent is capped at 100 until it falls below it (docs/notes/hub.md).
 
 Here the charge is counted as energy: battery voltage x current, integrated over time, from a known
 point. Known points:

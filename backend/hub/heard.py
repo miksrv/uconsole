@@ -1,5 +1,6 @@
 """Everything heard with a place, for the map's heat map (prototype, 2026-12-16): Wi-Fi networks and Bluetooth
-devices from the scans a track records (tracks.db `samples`), sensors from sensors.db `places`.
+devices from the scans a track records (tracks.db `samples`), sensors from sensors.db `places` (tire sensors as
+their own kind `tpms`, off on the map by default: they ride around town).
 
 The sources grow with time (a scan every 15 s, up to 80 networks each); the map must not read them per
 request. So the hub keeps an index, `heard.db`: derived data, only the hub writes it, delete the file and it
@@ -34,8 +35,10 @@ from .config import STATE_DIR
 from .geo import TRACK_BRIDGE_S, WEB_MERCATOR_LAT, Placer
 
 DB_PATH = STATE_DIR / 'heard.db'
-VERSION = 3            # of the index: another number in the file means "build again"
-KINDS = ('wifi', 'bluetooth', 'sensor')
+VERSION = 4            # of the index: another number in the file means "build again"
+KINDS = ('wifi', 'bluetooth', 'sensor', 'tpms')
+# tire sensors are their own kind: they ride around town, so they have a switch of their own on the map (off by default)
+# and do not make the cells of the stationary sensors (weather stations, meters) hot along every road
 LEVELS = (21, 18, 15, 12, 9)   # stored cell levels (z of a tile of that size); 21 is about 15 m here
 FINEST = LEVELS[0]
 SCREEN_SHIFT = 5       # a heat cell is 1/32 of a 512 px tile at the view's whole zoom: 16 to 32 px on the screen
@@ -48,7 +51,7 @@ REFRESH_S = 20         # sources are looked at this often at most (unless a batc
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS things (
     id    INTEGER PRIMARY KEY,
-    kind  TEXT NOT NULL,                -- wifi | bluetooth | sensor
+    kind  TEXT NOT NULL,                -- wifi | bluetooth | sensor | tpms (a tire sensor)
     key   TEXT NOT NULL,                -- BSSID, Bluetooth address, sensors.db device id
     name  TEXT,
     info  TEXT NOT NULL,                -- JSON: channel and security, maker / what / own / changing of a
@@ -294,11 +297,11 @@ def _index_sensors(conn: sqlite3.Connection) -> None:
                     event = {}
                 info = kinds[device] = {'model': model, 'ident': ident, 'channel': channel,
                                         'type': sensorsdb.kind(model, event if isinstance(event, dict) else {})}
-            batch.add('sensor', str(device), name or None, info, at, lat, lon, rssi)
+            batch.add('tpms' if info['type'] == 'tpms' else 'sensor', str(device), name or None, info, at, lat, lon, rssi)
         conn.execute('BEGIN')
         if not appended:
-            conn.execute("DELETE FROM cells WHERE kind = 'sensor'")
-            conn.execute("DELETE FROM things WHERE kind = 'sensor'")
+            conn.execute("DELETE FROM cells WHERE kind IN ('sensor', 'tpms')")
+            conn.execute("DELETE FROM things WHERE kind IN ('sensor', 'tpms')")
         batch.write(conn)
         _set(conn, 'sensors', {'count': count, 'top': top})
         conn.execute('COMMIT')
