@@ -96,7 +96,7 @@ export interface SensorPlace {
     accuracy: number | null
     rssi: number | null
     snr: number | null
-    source: 'gps' | 'track'
+    source: 'gps' | 'track' | 'saved'
 }
 
 export interface SensorDevice {
@@ -193,6 +193,250 @@ export interface SensorsSettingsState {
     restarted?: boolean
 }
 
+// Sondes ------------------------------------------------------------------------------------------
+
+/** A launch site of the reference list (hub/data/sonde_sites.json), seen from a point */
+export interface SondeSite {
+    id: string
+    name: string
+    lat: number
+    lon: number
+    alt: number | null
+    /** model keys (RS41, DFM...) */
+    models: string[]
+    /** Hz */
+    frequencies: number[]
+    /** launch hours, UTC */
+    hours: number[]
+    /** m: where its sondes burst, on average */
+    burst: number | null
+    ascent: number | null
+    descent: number | null
+    /** m and degrees from the point asked for */
+    dist?: number
+    bearing?: number
+}
+
+export interface SondePlace {
+    lat: number
+    lon: number
+    alt: number
+}
+
+/** Where a sonde comes down, computed by the hub from the flight's own frames */
+export interface SondeForecast {
+    lat: number
+    lon: number
+    alt: number
+    /** unix seconds of the landing */
+    time: number
+    /** the frame it was computed from */
+    from: number
+    falling: boolean
+    /** m: where it burst, or where it is expected to */
+    burst: number
+    /** m/s at sea level */
+    rate: number
+}
+
+export type SondePhase = 'ascent' | 'descent' | 'lost'
+
+/** One sonde heard = one flight (Sondes page) */
+export interface SondeFlight {
+    id: number
+    serial: string
+    type: string
+    subtype: string | null
+    /** the name to show: the subtype (RS41-SG) or the model */
+    model: string
+    /** Hz */
+    freq: number | null
+    first: number
+    last: number
+    frames: number
+    maxAlt: number | null
+    maxAltTime: number | null
+    firstPlace: SondePlace | null
+    lastPlace: SondePlace | null
+    phase: SondePhase
+    /** where it was launched, when it was first heard near a launch site */
+    site: SondeSite | null
+}
+
+export interface SondeSeen {
+    dist: number
+    bearing: number
+    elevation: number
+    snr: number | null
+    level: number | null
+}
+
+export interface SondeFlightDetail extends SondeFlight {
+    forecast: SondeForecast | null
+    /** the frames as columns, thinned for long flights */
+    series: Record<
+        | 'time'
+        | 'lat'
+        | 'lon'
+        | 'alt'
+        | 'temp'
+        | 'humidity'
+        | 'pressure'
+        | 'vel_h'
+        | 'heading'
+        | 'vel_v'
+        | 'snr'
+        | 'level'
+        | 'dist'
+        | 'bearing'
+        | 'elevation'
+        | 'batt'
+        | 'sats',
+        Array<number | null>
+    >
+    /** where the last frame was seen from the station */
+    seen: SondeSeen | null
+    farthest: { dist: number; alt: number; elevation: number; time: number } | null
+    /** where it burst, for a sonde heard rising and then falling. `heard`: false = the top itself was not
+     *  heard, the height is worked out from the climb before the pause and the fall after it */
+    burst: { alt: number; time: number; heard: boolean } | null
+    /** the raw signal kept while it was heard */
+    samples: SondeSamples[]
+}
+
+/** A file of raw signal kept by Sondes ("Keep the raw signal"): the 48 kHz channel around one frequency */
+export interface SondeSamples {
+    name: string
+    /** unix seconds: the first and the last sample written */
+    start: number
+    end: number
+    /** Hz */
+    freq: number
+    rate: number
+    size: number
+    /** of signal in it: only the moments with a signal are kept */
+    seconds: number
+    /** Sondes is writing to it now */
+    writing: boolean
+    /** the flights heard meanwhile (the list of every file) */
+    flights?: { id: number; serial: string }[]
+}
+
+/** A sonde heard in the last minutes, for the maps */
+export interface SondeInAir extends SondeFlight {
+    lat: number
+    lon: number
+    alt: number
+    velH: number | null
+    heading: number | null
+    velV: number | null
+    temp: number | null
+    humidity: number | null
+    /** [lon, lat, alt] */
+    path: [number, number, number][]
+    forecast: SondeForecast | null
+}
+
+/** An old flight on the section's map: what the list tells of it, and its path thinned */
+export interface SondePath extends Omit<SondeFlight, 'phase'> {
+    /** [lon, lat, alt] */
+    path: [number, number, number][]
+}
+
+export interface SondesStatus {
+    now: number
+    live: boolean
+    status: {
+        since: number
+        frequencies: number[]
+        scan: boolean
+        gain: number
+        /** search: looking through the band; listen: on a frequency; track: frames decode */
+        mode: 'start' | 'search' | 'listen' | 'track' | 'stopped'
+        /** Hz listened to now */
+        freq: number | null
+        frames: number
+        last: number | null
+        sonde: {
+            serial: string
+            type: string | null
+            freq: number
+            lat: number
+            lon: number
+            alt: number
+            vel_v: number | null
+            frame: number
+            temp?: number | null
+            humidity?: number | null
+        } | null
+        level: number | null
+        noise: number | null
+        /** the signals of the last look through the band */
+        peaks: { freq: number; db: number; skipped: boolean }[]
+        swept: number | null
+        detected: { model: string; freq: number; time: number; decoder: boolean } | null
+        heartbeat: number
+        error: string | null
+        stopped?: number
+    } | null
+    flights: number
+    air: number
+    frames: number
+    latest: SondeFlight | null
+}
+
+export interface SondeFrame {
+    id: number
+    sonde: number
+    time: number
+    frame: number
+    serial: string
+    model: string | null
+    freq: number | null
+    lat: number
+    lon: number
+    alt: number
+    vel_h: number | null
+    heading: number | null
+    vel_v: number | null
+    temp: number | null
+    humidity: number | null
+    pressure: number | null
+    batt: number | null
+    sats: number | null
+    level: number | null
+    snr: number | null
+    dist: number | null
+    bearing: number | null
+    elevation: number | null
+    sondeTime: string | null
+}
+
+export interface SondesSettings {
+    /** Hz: none to eight */
+    frequencies: number[]
+    /** look through the whole band for sondes on other frequencies */
+    scan: boolean
+    gain: number
+    keepSamples: boolean
+}
+
+export interface SondesSettingsState {
+    settings: SondesSettings
+    minFreq: number
+    maxFreq: number
+    maxFrequencies: number
+    /** the launch sites around the station, the nearest first */
+    sites: SondeSite[]
+    /** the station's position is known */
+    located: boolean
+    /** launch sites in the reference list, the whole world */
+    sitesTotal: number
+    /** when the list was fetched from SondeHub, unix seconds */
+    sitesUpdated: number | null
+    restarted?: boolean
+}
+
 /** A recording of the Receiver page on the uConsole: the audio (WAV) or the raw IQ of the span (SigMF). */
 export interface SdrRecording {
     name: string
@@ -223,6 +467,8 @@ export interface ServiceInfo {
     fallback: boolean
     /** run by something else of the hub (the radio survey of a track): not in the lists of services */
     hidden: boolean
+    /** false: no row in the desktop widget (its height is fixed) */
+    widget: boolean
     disabled: boolean
     blockedBy: string | null
     /** its hardware does not work (the SDR dongle is gone or receives nothing): what the Health card says */
@@ -331,7 +577,26 @@ export interface MeshStatus {
     channels: MeshChannel[]
     /** unread that asks for attention: all of a chat that is not muted, mentions only in a muted one */
     unread: number
+    /** every unread message, muted chats included */
+    unreadAll?: number
     last: MeshMessage | null
+    /** what was asked of a node in the last minutes (Ask position / telemetry / node info) and how it ended */
+    requests?: MeshRequest[]
+}
+
+export interface MeshRequest {
+    /** the request's packet id */
+    id: number
+    time: number
+    node: string
+    name: string | null
+    what: 'position' | 'telemetry' | 'nodeinfo'
+    channel: number | null
+    /** delivered: the node got it, no answer yet; refused: it has nothing to give on that channel; timeout: no answer in 3 min */
+    status: 'pending' | 'delivered' | 'answered' | 'refused' | 'failed' | 'timeout'
+    done: number | null
+    /** the answer as one line (`38.5767, -121.4934, 9 m`), or the routing error */
+    result: string | null
 }
 
 export interface MeshConversation {
@@ -448,7 +713,7 @@ export interface MeshTraceroute {
     route: { towards: MeshRouteHop[]; back: MeshRouteHop[] | null } | null
 }
 
-interface MeshTelemetry {
+export interface MeshTelemetry {
     time: number
     kind: 'device' | 'environment' | 'power' | 'local'
     batteryLevel?: number
@@ -638,7 +903,7 @@ export interface AlertsStatus {
     total: number
 }
 
-export type JournalSource = 'mesh' | 'noaa' | 'adsb' | 'hazards' | 'power' | 'gps' | 'track' | 'services' | 'system'
+export type JournalSource = 'mesh' | 'noaa' | 'adsb' | 'sondes' | 'hazards' | 'power' | 'gps' | 'track' | 'services' | 'system'
 
 /** Hazards from the internet (hub/hazards.py): weather alerts, earthquakes, wildfires of the state. */
 export type HazardLevel = 'alert' | 'warning' | 'notice'
@@ -843,6 +1108,8 @@ export interface MapRegion {
     maxzoom: number
     build?: string
     downloaded?: number
+    /** `missing`: a part of it is still to be fetched, the hub does it by itself when there is internet */
+    roads?: 'ready' | 'missing'
 }
 
 /** The whole-world map the hub fetches from the internet while the device is online. */
@@ -921,6 +1188,10 @@ export interface PlaceProps {
     name: string
     note: string
     color: string
+    /** of a point: a name of map/placeIcons.tsx, empty for none */
+    icon: string
+    /** what the hub computed for a route; null for a drawn one */
+    route: { profile: RouteProfile; time_s: number; ascend_m: number } | null
     created: number
     updated: number
 }
@@ -937,6 +1208,59 @@ export interface Place {
 export interface PlaceCollection {
     type: 'FeatureCollection'
     features: Place[]
+}
+
+export type RouteProfile = 'foot' | 'bike' | 'car'
+
+/** A route the hub computed (hub/routing.py), as the history lists it: without its line. */
+export interface RouteSummary {
+    id: number
+    profile: RouteProfile
+    from: [number, number]
+    to: [number, number]
+    label: string
+    created: number
+    length_m: number
+    time_s: number
+    /** null: a line drawn by hand or from a file, nobody computed it */
+    ascend_m: number | null
+    /** the same route among the places */
+    place?: number
+    /** a part of the line is outside every stored area */
+    outside: boolean
+}
+
+export interface HubRoute extends RouteSummary {
+    coords: [number, number][]
+}
+
+export interface RouteJob {
+    state: 'running' | 'failed' | 'cancelled' | 'done'
+    stage: 'roads' | 'computing'
+    /** unix seconds: tells one job from the next */
+    started: number
+    /** seconds */
+    elapsed: number
+    code?: 'not_stored' | 'no_route' | 'timeout' | 'download' | 'failed' | null
+    error?: string | null
+    profile: RouteProfile
+    from: [number, number]
+    to: [number, number]
+    label: string
+}
+
+export interface RouteState {
+    active: HubRoute | null
+    job: RouteJob | null
+    history: RouteSummary[]
+}
+
+export interface RouteRequest {
+    to: [number, number]
+    label: string
+    profile: RouteProfile
+    /** none: the live GPS position; without a fix the hub answers 409 `no_fix` */
+    from?: [number, number]
 }
 
 export interface ImportResult {
@@ -1050,7 +1374,8 @@ export interface BtMine {
     rule: { meters: number; scans: number; share: number; tracks: number }
 }
 
-export type HeatKind = 'wifi' | 'bluetooth' | 'sensor'
+/** `tpms`: tire sensors, apart from the rest of the sensors (they ride around town) */
+export type HeatKind = 'wifi' | 'bluetooth' | 'sensor' | 'tpms'
 
 /** A Wi-Fi network, Bluetooth device or sensor heard somewhere, at the place where it was strongest (hub/heard.py). */
 export interface HeardThing {
@@ -1133,7 +1458,9 @@ export interface TrackLayers {
 
 /** What the GPS does: asleep until asked; searching for a request; following for a map; recording a track. */
 export interface GpsStatus {
-    state: 'asleep' | 'searching' | 'following' | 'live' | 'recording'
+    state: 'asleep' | 'searching' | 'following' | 'held' | 'live' | 'recording'
+    /** the services that keep the GPS awake while they run (Sensors) */
+    heldBy: string[]
     /** the live position: on until turned off; `failed` = when it gave up for want of a first fix */
     live: { on: boolean; since: number | null; gotFix: boolean; failed: number | null }
     recording: boolean
@@ -1154,7 +1481,7 @@ export interface LocationState {
 
 export interface MapLive {
     gps: { connected: boolean; mode: number; fix: GpsFix | null; error: string | null; recording: Track | null }
-    station: { lat: number; lon: number } | null
+    station: StationLocation | null
     nodes: {
         id: string
         long_name: string | null
@@ -1183,8 +1510,22 @@ export interface MapLive {
         ground: boolean
         track: number | null
         speed?: number | null
+        /** when the position was heard, seconds of the uConsole's clock */
+        posAt?: number | null
         category?: string | null
         emergency?: string | null
+    }[]
+    /** the sondes heard in the last minutes (Sondes) */
+    sondes: {
+        id: number
+        serial: string
+        model: string
+        lat: number
+        lon: number
+        alt: number
+        velV: number | null
+        phase: SondePhase
+        last: number
     }[]
 }
 
@@ -1263,6 +1604,8 @@ export interface AdsbAircraft {
     version: number | null
     seen: number
     seenPos: number | null
+    /** when the position was heard, seconds of the uConsole's clock */
+    posAt: number | null
     rssi: number | null
     messages: number
     country: AdsbCountry | null
@@ -1371,10 +1714,11 @@ export interface AdsbTrackPoint {
 }
 
 export interface AdsbPhoto {
-    thumb: string
-    large: string
+    src: string
     link: string | null
     photographer: string | null
+    /** the site it comes from */
+    source: string
 }
 
 export interface AdsbOnlineInfo {
@@ -1385,6 +1729,8 @@ export interface AdsbOnlineInfo {
     owner: string | null
     ownerCountry: string | null
     operatorFlag: string | null
+    /** on airport-data.com: shown when planespotters.net has none */
+    photo?: { src: string; link: string } | null
 }
 
 interface AdsbAirportRef {
@@ -1647,7 +1993,7 @@ export const api = {
     },
     map: {
         /** `follow`: the map follows the uConsole, which keeps the GPS awake */
-        live: (follow = false) => request<MapLive>(`/api/map/live${follow ? '?follow=true' : ''}`)
+        live: (follow = false) => snapshot<MapLive>(`/api/map/live${follow ? '?follow=true' : ''}`)
     },
     tiles: {
         list: () => request<{ sources: TileSource[]; areas: TileArea[]; download: TileDownload | null }>('/api/tiles'),
@@ -1665,11 +2011,23 @@ export const api = {
         removeArea: (id: number, tiles = false) => request(`/api/tiles/areas/${id}${tiles ? '?tiles=true' : ''}`, { method: 'DELETE' }),
         clear: (source: string) => request(`/api/tiles/cache/${source}`, { method: 'DELETE' })
     },
+    route: {
+        get: () => snapshot<RouteState>('/api/route'),
+        start: (body: RouteRequest) => request<RouteJob>('/api/route', { method: 'POST', body: JSON.stringify(body) }),
+        /** a route of the places becomes the active one; `profile` for a drawn one */
+        follow: (place: number, profile?: RouteProfile) =>
+            request<{ id: RouteSummary['id'] }>('/api/route/follow', { method: 'POST', body: JSON.stringify({ place, profile }) }),
+        /** stops a running job; one that failed is put away */
+        cancel: () => request('/api/route/cancel', { method: 'POST' }),
+        end: () => request<{ id: RouteSummary['id'] }>('/api/route/end', { method: 'POST' }),
+        open: (id: RouteSummary['id']) => request(`/api/route/${id}/open`, { method: 'POST' }),
+        save: (id: RouteSummary['id']) => request<{ id: number }>(`/api/route/${id}/save`, { method: 'POST' })
+    },
     places: {
         list: () => request<PlaceCollection>('/api/features'),
         create: (body: { kind: PlaceKind; name: string; geometry: Place['geometry']; note?: string; color?: string }) =>
             request<Place>('/api/features', { method: 'POST', body: JSON.stringify(body) }),
-        update: (id: number, body: Partial<Pick<PlaceProps, 'name' | 'note' | 'color'>>) =>
+        update: (id: number, body: Partial<Pick<PlaceProps, 'name' | 'note' | 'color' | 'icon'>>) =>
             request<Place>(`/api/features/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
         remove: (id: number) => request(`/api/features/${id}`, { method: 'DELETE' }),
         /** A GPX, KML or GeoJSON file: points, routes and areas go to the map, tracks to the tracks. */
@@ -1808,6 +2166,23 @@ export const api = {
         saveSettings: (patch: Partial<SensorsSettings>) =>
             request<SensorsSettingsState>('/api/sensors/settings', { method: 'POST', body: JSON.stringify(patch) })
     },
+    sondes: {
+        status: () => request<SondesStatus>('/api/sondes/status'),
+        page: (options: { offset: number; limit: number; q?: string }) =>
+            request<{ rows: SondeFlight[]; total: number }>(`/api/sondes/flights-page?${queryOf(options)}`),
+        flight: (id: number) => snapshot<SondeFlightDetail>(`/api/sondes/flights/${id}`),
+        forget: (id: number) => request<{ ok: boolean }>(`/api/sondes/flights/${id}`, { method: 'DELETE' }),
+        air: () => snapshot<{ station: { lat: number; lon: number } | null; sondes: SondeInAir[] }>('/api/sondes/air'),
+        paths: (limit = 30) => snapshot<SondePath[]>(`/api/sondes/paths?limit=${limit}`),
+        log: (options: { before?: number; after?: number; sonde?: number; limit?: number; q?: string }) =>
+            request<SondeFrame[]>(`/api/sondes/log?${queryOf(options)}`),
+        samples: () => request<SondeSamples[]>('/api/sondes/samples'),
+        removeSamples: (name: string) => request<{ ok: boolean }>(`/api/sondes/samples/${name}`, { method: 'DELETE' }),
+        settings: () => request<SondesSettingsState>('/api/sondes/settings'),
+        updateSites: () => request<SondesSettingsState>('/api/sondes/sites/update', { method: 'POST' }),
+        saveSettings: (patch: Partial<SondesSettings>) =>
+            request<SondesSettingsState>('/api/sondes/settings', { method: 'POST', body: JSON.stringify(patch) })
+    },
     mesh: {
         status: () => request<MeshStatus>('/api/mesh/status'),
         conversations: () => request<MeshConversation[]>('/api/mesh/conversations'),
@@ -1834,7 +2209,10 @@ export const api = {
             snapshot<{ nodes: MeshNode[]; total: number; all: number; me: MeshPosition | null }>(`/api/mesh/nodes-page?${queryOf(params)}`),
         node: (id: string) => snapshot<MeshNodeDetail>(`/api/mesh/nodes/${encodeURIComponent(id)}`),
         nodeAction: (id: string, action: MeshNodeAction) =>
-            request<{ id?: number }>(`/api/mesh/nodes/${encodeURIComponent(id)}/action`, { method: 'POST', body: JSON.stringify({ action }) }),
+            request<{ id?: number; channel?: number }>(`/api/mesh/nodes/${encodeURIComponent(id)}/action`, {
+                method: 'POST',
+                body: JSON.stringify({ action })
+            }),
         graph: (hours: number) => snapshot<MeshGraph>(`/api/mesh/graph?hours=${hours}`),
         packets: (options: { after?: number; before?: number; node?: string; port?: string; q?: string; limit?: number } = {}) =>
             request<MeshPacket[]>(`/api/mesh/packets?${queryOf(options)}`),

@@ -9,6 +9,7 @@ export type Page =
     | 'mesh'
     | 'adsb'
     | 'sensors'
+    | 'sondes'
     | 'noaa'
     | 'sdr'
     | 'ai'
@@ -16,7 +17,7 @@ export type Page =
     | 'network'
     | 'settings'
 
-const PAGES: Page[] = ['journal', 'console', 'map', 'gps', 'mesh', 'adsb', 'sensors', 'noaa', 'sdr', 'ai', 'power', 'network', 'settings']
+const PAGES: Page[] = ['journal', 'console', 'map', 'gps', 'mesh', 'adsb', 'sensors', 'sondes', 'noaa', 'sdr', 'ai', 'power', 'network', 'settings']
 
 /** Pages live in the hash (`#/mesh`), so the desktop widget and service links can open one directly. */
 const pageFromHash = (): Page => {
@@ -75,6 +76,31 @@ export const useHashDetail = (): string | undefined => {
         return () => window.removeEventListener('hashchange', onChange)
     }, [])
     return detail
+}
+
+/** A point to make a route to, and how to go: what a popup of another page hands to the Map page. */
+export interface RouteTarget {
+    to: [number, number]
+    label: string
+}
+
+/** `#/map/route/<target>`: the Map page starts the route and takes the target out of the address. */
+export const routeHref = (target: RouteTarget, profile: string): string =>
+    `#/map/route/${encodeURIComponent(JSON.stringify({ ...target, profile }))}`
+
+/** The target in the address, taken out of it: a reload or the Back button does not start the route again. */
+export const takeRouteTarget = (): (RouteTarget & { profile: string }) | undefined => {
+    if (subFromHash() !== 'route') {
+        return undefined
+    }
+    let target: (RouteTarget & { profile: string }) | undefined
+    try {
+        target = JSON.parse(hashDetail() ?? '')
+    } catch {
+        // a broken link: the plain map
+    }
+    window.location.replace('#/map')
+    return target && Array.isArray(target.to) && target.to.length === 2 && target.to.every(Number.isFinite) ? target : undefined
 }
 
 /** The part after the page (`#/mesh/nodes` -> "nodes"): the tab of a page, so a tab has a link and survives a reload. */

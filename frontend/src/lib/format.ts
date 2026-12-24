@@ -47,6 +47,12 @@ export const formatRate = (bytesPerSecond: number | null | undefined): string =>
 export const dateTime = (unix: number | null | undefined): string =>
     unix ? new Date(unix * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
+/** A day without the time: "Dec 18, 2026" */
+export const dateOnly = (unix: number): string => new Date(unix * 1000).toLocaleDateString([], { dateStyle: 'medium' })
+
+/** A level against another, with its sign: "+3.2 dB" */
+export const signedDb = (db: number): string => `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`
+
 export const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** A Bluetooth device's maker and kind, 'Apple · Find My beacon', and 'yours' when paired with the uConsole. */
@@ -85,6 +91,18 @@ export const timeAgo = (unixSeconds: number | null | undefined, { now, seconds: 
         return `${Math.floor(seconds / 3600)} h ago`
     }
     return `${Math.floor(seconds / 86400)} d ago`
+}
+
+/** How long ago, in one unit, for tight places (a cluster's list): "now", "38m", "2h", "3d". */
+export const shortAgo = (unixSeconds: number, now = Date.now() / 1000): string => {
+    const seconds = now - unixSeconds
+    return seconds < 60
+        ? 'now'
+        : seconds < 3600
+          ? `${Math.floor(seconds / 60)}m`
+          : seconds < 86400
+            ? `${Math.floor(seconds / 3600)}h`
+            : `${Math.floor(seconds / 86400)}d`
 }
 
 /** The time of day: "14:05" in the browser's way, or with `seconds` "14:05:09" on a 24-hour clock (logs). */
