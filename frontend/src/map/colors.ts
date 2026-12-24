@@ -17,6 +17,8 @@ export const COLORS = {
     area: '#8b5e34',
     coverage: '#6e7781',
     draft: '#0969da',
+    // the active route (hub/routing.py): thick, on a white edge on every basemap
+    navigation: '#4f46e5',
     // hazards (pages/map/Hazards.tsx). The areas of alerts carry their meaning: red for a warning due now, amber for
     // an advisory or a watch, gray for a radio test. An earthquake's colour is its age (hour, day, week).
     hazardAlert: '#dc2626',
@@ -46,21 +48,35 @@ export const TERRAIN_COLORS: [number, string][] = [
 /** What a point, route or area is drawn with until it is given its own colour. */
 export const KIND_COLOR: Record<'point' | 'route' | 'area', string> = { point: COLORS.point, route: COLORS.route, area: COLORS.area }
 
-/** Colours a point, route or area can be given. */
+/** Colours a point, route or area can be given: two full rows of ten (`.swatches`). */
 export const FEATURE_COLORS = [
+    '#991b1b',
     '#e5534b',
     '#f0883e',
     '#d4a72c',
-    '#8b5e34',
+    '#facc15',
+    '#84cc16',
     '#2da44e',
+    '#166534',
     '#0f9d8a',
     '#0891b2',
+    '#38bdf8',
     '#2563eb',
+    '#1e3a8a',
     '#7c3aed',
+    '#c084fc',
+    '#f9a8d4',
     '#db2777',
+    '#8b5e34',
     '#6e7781',
     '#1f2328'
 ]
+
+/** What is drawn on a mark of that colour (#rrggbb): white, or near black where white would be lost. */
+export const inkOn = (color: string): string => {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
+    return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#1f2328' : '#fff'
+}
 
 /**
  * One colour per type of sensor (hub/sensorsdb.kind): the dots on the map and the type chips of the

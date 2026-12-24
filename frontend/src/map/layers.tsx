@@ -5,18 +5,21 @@
  * Colours here are map paint, not page tokens: they must read on any basemap, light, dark or a photo.
  */
 import type * as GeoJSON from 'geojson'
+import type { FilterSpecification } from 'maplibre-gl'
 import type React from 'react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 
 import { CLUSTERED, clusterLayers, SINGLE } from './cluster'
-import { EMPTY, useMapLayers } from './MapView'
-import { type Bbox, boxRing } from './geo'
+import { EMPTY, useMap, useMapLayers } from './MapView'
+import { anchor } from './terrain'
+import { type Bbox, boxRing, type LngLat } from './geo'
 
 import { COLORS } from './colors'
+import type { Spot } from './guide'
 
 export const FONT = ['Noto Sans Medium']
 
-const edge = (dark: boolean) => (dark ? '#000' : '#fff')
+export const edge = (dark: boolean) => (dark ? '#000' : '#fff')
 
 export const labelPaint = (color: string, dark: boolean) => ({
     'text-color': color,
@@ -200,83 +203,129 @@ export const LineLayer: React.FC<{ id: string; coordinates?: number[][]; color: 
     return null
 }
 
-// points, routes and areas of the user -----------------------------------------------------
+// the active route ----------------------------------------------------------------------
 
-export type FeatureKind = 'point' | 'route' | 'area'
-
-// its own colour, else the colour of its kind
-const colorOf = [
-    'case',
-    ['!=', ['coalesce', ['get', 'color'], ''], ''],
-    ['get', 'color'],
-    ['match', ['get', 'kind'], 'route', COLORS.route, 'area', COLORS.area, COLORS.point]
-] as unknown as string
-
-export const FeaturesLayer: React.FC<{ collection?: GeoJSON.FeatureCollection; hidden?: FeatureKind[]; selected?: number }> = ({
-    collection,
-    hidden,
-    selected
+/**
+ * The route one follows: a thick line under the names of the basemap (its ends are a RouteEndsLayer). `under`: what
+ * else lies under the names (relief, heat); when it changes the line is put back on top of it. `faded`: another
+ * route is being made, this one waits. `passed`: where one is on it, the way behind is faded.
+ */
+export const RouteLayer: React.FC<{ coordinates?: LngLat[]; under?: string; faded?: boolean; passed?: Spot }> = ({
+    coordinates,
+    under,
+    faded,
+    passed
 }) => {
-    const data = useMemo<GeoJSON.FeatureCollection>(
-        () => ({
+    const { map, epoch } = useMap()
+    const line = useMemo<GeoJSON.FeatureCollection>(() => {
+        if (!coordinates || coordinates.length < 2) {
+            return EMPTY
+        }
+        const part = (coords: LngLat[], opacity: number): GeoJSON.Feature => ({
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: coords },
+            properties: { opacity }
+        })
+        if (faded || !passed || passed.index >= coordinates.length - 1) {
+            return { type: 'FeatureCollection', features: [part(coordinates, faded ? 0.35 : 1)] }
+        }
+        return {
             type: 'FeatureCollection',
-            features: (collection?.features ?? [])
-                .filter((f) => !hidden?.includes(f.properties?.kind))
-                .map((f) => ({ ...f, properties: { ...f.properties, selected: f.properties?.id === selected } }))
-        }),
-        [collection, hidden, selected]
-    )
-    useMapLayers('features', data, (dark) => [
+            features: [
+                part([...coordinates.slice(0, passed.index + 1), passed.point], 0.35),
+                part([passed.point, ...coordinates.slice(passed.index + 1)], 1)
+            ]
+        }
+    }, [coordinates, faded, passed])
+    useMapLayers('route', line, () => [
         {
-            id: 'features-area',
-            type: 'fill',
-            filter: ['==', ['get', 'kind'], 'area'],
-            paint: { 'fill-color': colorOf, 'fill-opacity': ['case', ['get', 'selected'], 0.3, 0.15] }
-        },
-        {
-            id: 'features-area-line',
+            id: 'route-edge',
             type: 'line',
-            filter: ['==', ['get', 'kind'], 'area'],
-            paint: { 'line-color': colorOf, 'line-width': ['case', ['get', 'selected'], 3.5, 2] }
-        },
-        {
-            id: 'features-route-edge',
-            type: 'line',
-            filter: ['==', ['get', 'kind'], 'route'],
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': edge(dark), 'line-width': ['case', ['get', 'selected'], 7, 5], 'line-opacity': 0.7 }
+            paint: { 'line-color': '#fff', 'line-width': 8, 'line-opacity': ['*', 0.9, ['get', 'opacity']] }
         },
         {
-            id: 'features-route',
+            id: 'route',
             type: 'line',
-            filter: ['==', ['get', 'kind'], 'route'],
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': colorOf, 'line-width': ['case', ['get', 'selected'], 5, 3], 'line-dasharray': [2, 1.5] }
-        },
-        {
-            id: 'features-point',
-            type: 'circle',
-            filter: ['==', ['get', 'kind'], 'point'],
-            paint: {
-                'circle-radius': ['case', ['get', 'selected'], 9, 6.5],
-                'circle-color': colorOf,
-                'circle-stroke-color': '#fff',
-                'circle-stroke-width': 2
+            paint: { 'line-color': COLORS.navigation, 'line-width': 5, 'line-opacity': ['get', 'opacity'] }
+        }
+    ])
+    useEffect(() => {
+        try {
+            const before = anchor(map)
+            if (before && !before.startsWith('route')) {
+                map.moveLayer('route-edge', before)
+                map.moveLayer('route', before)
             }
+        } catch {
+            // between two styles
+        }
+    }, [map, epoch, under])
+    return null
+}
+
+const START = ['==', ['get', 'kind'], 'start'] as unknown as FilterSpecification
+const TARGET = ['==', ['get', 'kind'], 'target'] as unknown as FilterSpecification
+
+/**
+ * The ends of a route in its colour: an open circle where it starts, a larger ring with a dot where it leads. Each is
+ * there from the moment it is picked. `labels` while there is no line between them yet; they stand over the marks, the
+ * names of nodes and places stand under theirs.
+ */
+export const RouteEndsLayer: React.FC<{ from?: LngLat; to?: LngLat; labels?: boolean }> = ({ from, to, labels = false }) => {
+    const key = JSON.stringify([from, to])
+    const data = useMemo(
+        () =>
+            pointsOf([
+                ...(from ? [{ lon: from[0], lat: from[1], kind: 'start', label: labels ? 'Start' : '' }] : []),
+                ...(to ? [{ lon: to[0], lat: to[1], kind: 'target', label: labels ? 'Destination' : '' }] : [])
+            ]),
+        [key, labels] // eslint-disable-line react-hooks/exhaustive-deps
+    )
+    useMapLayers('target', data, (dark) => [
+        {
+            id: 'target-start-edge',
+            type: 'circle',
+            filter: START,
+            paint: { 'circle-radius': 9, 'circle-color': edge(dark) }
         },
         {
-            id: 'features-label',
+            id: 'target-start',
+            type: 'circle',
+            filter: START,
+            paint: { 'circle-radius': 4.5, 'circle-color': edge(dark), 'circle-stroke-color': COLORS.navigation, 'circle-stroke-width': 3 }
+        },
+        {
+            id: 'target-edge',
+            type: 'circle',
+            filter: TARGET,
+            paint: { 'circle-radius': 12, 'circle-color': edge(dark) }
+        },
+        {
+            id: 'target-ring',
+            type: 'circle',
+            filter: TARGET,
+            paint: { 'circle-radius': 8, 'circle-color': edge(dark), 'circle-stroke-color': COLORS.navigation, 'circle-stroke-width': 2.5 }
+        },
+        {
+            id: 'target',
+            type: 'circle',
+            filter: TARGET,
+            paint: { 'circle-radius': 4, 'circle-color': COLORS.navigation }
+        },
+        {
+            id: 'target-label',
             type: 'symbol',
             layout: {
-                'text-field': ['get', 'name'],
+                'text-field': ['get', 'label'],
                 'text-font': FONT,
                 'text-size': 12,
-                'text-offset': [0, 1.2],
-                'text-anchor': 'top',
-                'text-optional': true,
-                'symbol-placement': ['case', ['==', ['get', 'kind'], 'route'], 'line-center', 'point'] as unknown as 'point'
+                'text-anchor': 'bottom',
+                'text-offset': [0, -1.2],
+                'text-allow-overlap': true
             },
-            paint: labelPaint(dark ? '#f0f0f0' : '#1f2328', dark)
+            paint: labelPaint(dark ? '#a5b4fc' : '#4338ca', dark)
         }
     ])
     return null
