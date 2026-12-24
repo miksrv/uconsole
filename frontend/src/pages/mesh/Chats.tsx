@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { EmojiPicker } from '../../components/EmojiPicker'
 import { Icon } from '../../components/Icon'
 import { Qr } from '../../components/Qr'
 import { Badge, Button, Dialog, Empty, ErrorLine, Field, useConfirm, useToast } from '../../components/ui'
@@ -12,7 +13,7 @@ import { CHANNEL_LINK, type LinkedChannel, parseChannelLink } from './channelLin
 import { DeliveryPopover } from './Delivery'
 import { PRECISIONS, precisionText } from './PrecisionHelp'
 import { openChat } from './openChat'
-import { EMOJI, failText, hopsText, REACTIONS } from './util'
+import { failText, hopsText } from './util'
 
 const TEXT_MAX_BYTES = 200
 /** messages a page: the first load and each older page while scrolling up */
@@ -404,20 +405,19 @@ export const ShareDialog: React.FC<{
 const Bubble = React.memo<{
     message: MeshMessage
     canAnswer: boolean
-    reacting: boolean
     /** The wait for a confirmation is over. Not read here: its change draws the bubble again, with the new status. */
     late: boolean
     onReply: (message: MeshMessage) => void
-    /** the message whose reactions are being picked, or none */
-    onReacting: (id: number | undefined) => void
     onReact: (id: number, emoji: string) => void
     /** send a failed message or reaction (by its id) once more */
     onResend: (id: number) => void
     onNode: (id: string) => void
-}>(({ message: m, canAnswer, reacting, onReply, onReacting, onReact, onResend, onNode }) => {
+}>(({ message: m, canAnswer, onReply, onReact, onResend, onNode }) => {
     const status = statusLabel(m)
     const [details, setDetails] = useState(false)
     const statusButton = useRef<HTMLButtonElement>(null)
+    /** the React button while its emoji are open */
+    const [reactAt, setReactAt] = useState<HTMLElement>()
     // the same emoji from several people is one chip with a count
     const reactions = useMemo(() => {
         const groups = new Map<string, { names: string[]; mine: boolean; state?: Delivery; failed?: number }>()
@@ -434,6 +434,12 @@ const Bubble = React.memo<{
         return [...groups.entries()]
     }, [m.reactions, m.conversation, m.time])
     const answerable = canAnswer && m.packetId !== null
+    const react = (emoji: string) => {
+        const mine = reactions.find(([char, group]) => char === emoji && group.mine)?.[1]
+        // one's own reaction goes on the air once more only if it failed
+        if (mine?.failed) onResend(mine.failed)
+        else if (!mine) onReact(m.id, emoji)
+    }
 
     return (
         <div
@@ -539,17 +545,26 @@ const Bubble = React.memo<{
                         size='sm'
                         title='React'
                         aria-label='React'
-                        aria-pressed={reacting}
-                        onClick={() => onReacting(reacting ? undefined : m.id)}
+                        aria-expanded={Boolean(reactAt)}
+                        onClick={(e) => setReactAt(reactAt ? undefined : e.currentTarget)}
                     >
                         <Icon
                             name='smile'
                             size={14}
                         />
                     </Button>
+                    {reactAt && (
+                        <EmojiPicker
+                            anchor={reactAt}
+                            label='React'
+                            short
+                            onPick={react}
+                            onClose={() => setReactAt(undefined)}
+                        />
+                    )}
                 </div>
             )}
-            {(reactions.length > 0 || reacting) && (
+            {reactions.length > 0 && (
                 <div className='reactions'>
                     {reactions.map(([emoji, group]) => (
                         <button
@@ -564,18 +579,6 @@ const Bubble = React.memo<{
                             {group.names.length > 1 && <span>{group.names.length}</span>}
                         </button>
                     ))}
-                    {reacting &&
-                        REACTIONS.map((emoji) => (
-                            <button
-                                key={`add-${emoji}`}
-                                type='button'
-                                className='reaction add'
-                                aria-label={`React with ${emoji}`}
-                                onClick={() => onReact(m.id, emoji)}
-                            >
-                                {emoji}
-                            </button>
-                        ))}
                 </div>
             )}
         </div>
@@ -597,7 +600,8 @@ const Composer = React.memo<{
     onSent: (replaces?: number) => Promise<void>
 }>(({ id, title, replyTo, inputRef, onCancelReply, onSent }) => {
     const [text, setText] = useState('')
-    const [emojiOpen, setEmojiOpen] = useState(false)
+    /** the Emoji button while its picker is open */
+    const [emojiAt, setEmojiAt] = useState<HTMLElement>()
     const [sending, setSending] = useState(false)
     const [error, setError] = useState<string>()
     const bytes = encoder.encode(text).length
@@ -612,7 +616,6 @@ const Composer = React.memo<{
         try {
             const sent = await api.mesh.send(id, text.trim(), replyTo?.id)
             setText('')
-            setEmojiOpen(false)
             await onSent(sent.replaces)
         } catch (e) {
             setError((e as Error).message)
@@ -659,33 +662,23 @@ const Composer = React.memo<{
                     </Button>
                 </div>
             )}
-            {emojiOpen && (
-                <div
-                    className='emoji-panel'
-                    role='listbox'
-                    aria-label='Emoji'
-                >
-                    {EMOJI.map((emoji) => (
-                        <button
-                            key={emoji}
-                            type='button'
-                            onClick={() => insertEmoji(emoji)}
-                        >
-                            {emoji}
-                        </button>
-                    ))}
-                </div>
-            )}
             <div className='row'>
                 <Button
                     title='Emoji'
                     aria-label='Emoji'
-                    aria-pressed={emojiOpen}
-                    className={emojiOpen ? 'primary' : ''}
-                    onClick={() => setEmojiOpen(!emojiOpen)}
+                    aria-expanded={Boolean(emojiAt)}
+                    onClick={(e) => setEmojiAt(emojiAt ? undefined : e.currentTarget)}
                 >
                     <Icon name='smile' />
                 </Button>
+                {emojiAt && (
+                    <EmojiPicker
+                        anchor={emojiAt}
+                        label='Emoji'
+                        onPick={insertEmoji}
+                        onClose={() => setEmojiAt(undefined)}
+                    />
+                )}
                 <input
                     ref={inputRef}
                     className='grow'
@@ -752,7 +745,6 @@ const Thread: React.FC<{
     const initialScroll = useRef(true)
     const [muted, setMuted] = useState(conversation.muted)
     const [replyTo, setReplyTo] = useState<MeshMessage>()
-    const [reacting, setReacting] = useState<number>()
     const [dialog, setDialog] = useState<'share' | 'edit'>()
     const listRef = useRef<HTMLDivElement>(null)
     const inputRef = useRef<HTMLInputElement>(null)
@@ -1025,7 +1017,6 @@ const Thread: React.FC<{
 
     const react = useCallback(
         async (messageId: number, emoji: string) => {
-            setReacting(undefined)
             try {
                 await api.mesh.react(id, messageId, emoji)
                 await refresh()
@@ -1165,10 +1156,8 @@ const Thread: React.FC<{
                             <Bubble
                                 message={m}
                                 canAnswer={writable}
-                                reacting={reacting === m.id}
                                 late={m.direction === 'out' && Date.now() / 1000 - m.time >= ACK_WAIT}
                                 onReply={reply}
-                                onReacting={setReacting}
                                 onReact={react}
                                 onResend={resend}
                                 onNode={onNode}

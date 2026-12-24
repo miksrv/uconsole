@@ -128,16 +128,6 @@ export const WINDOWS: { hours: number; label: string }[] = [
     { hours: 0, label: 'All' }
 ]
 
-/** The reactions offered under a message, and the emoji the composer offers. No picker library: the hub works offline. */
-export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '✅', '👋']
-
-export const EMOJI = (
-    '😀 😁 😂 🤣 😊 😉 😍 😎 🤔 😐 😴 😮 😢 😭 😡 🥶 🥵 🤒 ' +
-    '👍 👎 👌 🙏 👏 💪 👋 🤝 ✌️ 🤞 👀 ' +
-    '❤️ 🔥 ⭐ ✅ ❌ ⚠️ ❓ ❗ 💯 🎉 ' +
-    '📡 📍 🗺️ 🧭 🔋 🔌 📶 ⛰️ 🏕️ 🚗 🚶 ⛈️ ☀️ 🌙 ❄️ 🌊'
-).split(' ')
-
 /** Why something sent did not arrive, in words. `status` is "failed: <REASON>" from the node. */
 export const failText = (status: string | null | undefined): string => {
     const reason = (status ?? '').replace('failed: ', '')
