@@ -5,6 +5,7 @@ GPX (waypoints, routes, tracks), GeoJSON and KML in; GPX and GeoJSON out. Everyt
 """
 
 import json
+import re
 import sqlite3
 import time
 import xml.etree.ElementTree as ET
@@ -24,6 +25,8 @@ CREATE TABLE IF NOT EXISTS features (
     name     TEXT NOT NULL,
     note     TEXT NOT NULL DEFAULT '',
     color    TEXT NOT NULL DEFAULT '',
+    icon     TEXT NOT NULL DEFAULT '',
+    route    TEXT NOT NULL DEFAULT '',
     geometry TEXT NOT NULL,
     created  REAL NOT NULL,
     updated  REAL NOT NULL
@@ -45,6 +48,11 @@ def db() -> sqlite3.Connection:
         _db.row_factory = sqlite3.Row
         _db.execute('PRAGMA journal_mode=WAL')
         _db.executescript(SCHEMA)
+        # since 2026-12-23: the icon of a point; how a computed route goes (JSON, see clean_route)
+        there = {row['name'] for row in _db.execute('PRAGMA table_info(features)')}
+        for column in ('icon', 'route'):
+            if column not in there:
+                _db.execute(f"ALTER TABLE features ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     return _db
 
 
@@ -84,10 +92,27 @@ def clean_geometry(kind: str, geometry: dict) -> dict:
     return {'type': 'Polygon', 'coordinates': [ring]}
 
 
+def clean_icon(icon: str) -> str:
+    """The name of an icon as the page knows it (frontend/src/map/placeIcons.tsx); anything else is no icon."""
+    return icon if re.fullmatch(r'[a-z0-9-]{1,40}', icon) else ''
+
+
+def clean_route(route) -> dict | None:
+    """What the hub computed for a route besides its line: the way to go, seconds, metres up. None for a drawn one."""
+    try:
+        if route['profile'] in ('foot', 'bike', 'car') and float(route['time_s']) > 0:
+            return {'profile': route['profile'], 'time_s': round(float(route['time_s'])),
+                    'ascend_m': round(float(route['ascend_m']))}
+    except (TypeError, KeyError, ValueError, OverflowError):
+        pass
+    return None
+
+
 def _feature(row: sqlite3.Row) -> dict:
     return {'type': 'Feature', 'id': row['id'], 'geometry': json.loads(row['geometry']),
             'properties': {'id': row['id'], 'kind': row['kind'], 'name': row['name'], 'note': row['note'],
-                           'color': row['color'], 'created': row['created'], 'updated': row['updated']}}
+                           'color': row['color'], 'icon': row['icon'],
+                           'route': json.loads(row['route']) if row['route'] else None, 'created': row['created'], 'updated': row['updated']}}
 
 
 def collection(ids: list[int] | None = None) -> dict:
@@ -101,18 +126,28 @@ def get(feature_id: int) -> dict | None:
     return _feature(row) if row else None
 
 
-def create(kind: str, name: str, geometry: dict, note: str = '', color: str = '') -> dict:
+def existing(ids: set[int]) -> set[int]:
+    if not ids:
+        return set()
+    marks = ','.join('?' * len(ids))
+    return {row['id'] for row in db().execute(f'SELECT id FROM features WHERE id IN ({marks})', list(ids))}
+
+
+def create(kind: str, name: str, geometry: dict, note: str = '', color: str = '', icon: str = '',
+           route: dict | None = None) -> dict:
     geometry = clean_geometry(kind, geometry)
     now = time.time()
+    route = clean_route(route) if kind == 'route' else None
     feature_id = db().execute(
-        'INSERT INTO features (kind, name, note, color, geometry, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        (kind, name.strip()[:80] or kind.capitalize(), note.strip()[:2000], color[:20], json.dumps(geometry), now, now)
+        'INSERT INTO features (kind, name, note, color, icon, route, geometry, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (kind, name.strip()[:80] or kind.capitalize(), note.strip()[:2000], color[:20], clean_icon(icon),
+         json.dumps(route) if route else '', json.dumps(geometry), now, now)
     ).lastrowid
     return get(feature_id)
 
 
 def update(feature_id: int, name: str | None = None, note: str | None = None, color: str | None = None,
-           geometry: dict | None = None) -> dict | None:
+           geometry: dict | None = None, icon: str | None = None) -> dict | None:
     current = get(feature_id)
     if not current:
         return None
@@ -120,10 +155,13 @@ def update(feature_id: int, name: str | None = None, note: str | None = None, co
     if geometry is not None:
         geometry = clean_geometry(props['kind'], geometry)
     db().execute(
-        'UPDATE features SET name = ?, note = ?, color = ?, geometry = ?, updated = ? WHERE id = ?',
+        'UPDATE features SET name = ?, note = ?, color = ?, icon = ?, route = ?, geometry = ?, updated = ? WHERE id = ?',
         ((name.strip()[:80] or props['name']) if name is not None else props['name'],
          note.strip()[:2000] if note is not None else props['note'],
          color[:20] if color is not None else props['color'],
+         clean_icon(icon) if icon is not None else props['icon'],
+         # another line: the figures were for the old one
+         json.dumps(props['route']) if props['route'] and geometry is None else '',
          json.dumps(geometry if geometry is not None else current['geometry']), time.time(), feature_id))
     return get(feature_id)
 
@@ -140,19 +178,22 @@ def to_geojson(ids: list[int] | None = None) -> str:
 
 def to_gpx(ids: list[int] | None = None) -> str:
     """Points as waypoints, routes as routes. GPX has no polygons: an area becomes a closed route."""
-    def point(tag: str, position: list[float], name: str | None = None, note: str = '') -> str:
+    def point(tag: str, position: list[float], name: str | None = None, note: str = '',
+              icon: str = '') -> str:
         inner = f'<ele>{position[2]}</ele>' if len(position) > 2 else ''
         if name is not None:
             inner += f'<name>{escape(name)}</name>'
         if note:
             inner += f'<desc>{escape(note)}</desc>'
+        if icon:
+            inner += f'<sym>{escape(icon)}</sym>'
         return f'<{tag} lat="{position[1]:.7f}" lon="{position[0]:.7f}">{inner}</{tag}>'
 
     waypoints, routes = [], []
     for feature in collection(ids)['features']:
         props, geometry = feature['properties'], feature['geometry']
         if props['kind'] == 'point':
-            waypoints.append('  ' + point('wpt', geometry['coordinates'], props['name'], props['note']))
+            waypoints.append('  ' + point('wpt', geometry['coordinates'], props['name'], props['note'], props['icon']))
             continue
         line = geometry['coordinates'] if props['kind'] == 'route' else geometry['coordinates'][0]
         desc = f'<desc>{escape(props["note"])}</desc>' if props['note'] else ''
@@ -207,6 +248,7 @@ def _parse_gpx(root: ET.Element) -> tuple[list[dict], list[dict]]:
         if tag == 'wpt':
             items.append({'kind': 'point', 'name': _child_text(element, 'name') or 'Point',
                           'note': _child_text(element, 'desc') or _child_text(element, 'cmt'),
+                          'icon': _child_text(element, 'sym'),
                           'geometry': {'type': 'Point', 'coordinates': _gpx_point(element)}})
         elif tag == 'rte':
             line = [_gpx_point(p) for p in element if _local(p.tag) == 'rtept']
@@ -278,6 +320,7 @@ def _parse_geojson(data) -> list[dict]:
         name = str(props.get('name') or props.get('title') or '')
         note = str(props.get('note') or props.get('description') or props.get('desc') or '')
         color = str(props.get('color') or '')
+        icon = str(props.get('icon') or '')
         kind, coordinates = geometry.get('type'), geometry.get('coordinates') or []
         # a multi-geometry becomes one thing per part
         if kind == 'Point':
@@ -296,7 +339,7 @@ def _parse_geojson(data) -> list[dict]:
             parts = []
         for feature_kind, geometry_type, part in parts:
             items.append({'kind': feature_kind, 'name': name or feature_kind.capitalize(), 'note': note,
-                          'color': color, 'geometry': {'type': geometry_type, 'coordinates': part}})
+                          'color': color, 'icon': icon, 'route': props.get('route'), 'geometry': {'type': geometry_type, 'coordinates': part}})
     return items
 
 
@@ -336,7 +379,8 @@ def import_items(items: list[dict]) -> dict:
     try:
         for item in items:
             try:
-                create(item['kind'], item.get('name', ''), item['geometry'], item.get('note', ''), item.get('color', ''))
+                create(item['kind'], item.get('name', ''), item['geometry'], item.get('note', ''), item.get('color', ''),
+                       item.get('icon', ''), item.get('route'))
                 counts[item['kind']] += 1
             except FeatureError:
                 counts['skipped'] += 1
