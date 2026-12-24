@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Badge, Button, Loading, useConfirm, useToast } from '../components/ui'
 import { lazyPage } from '../components/PageGuard'
-import { api, type Place, type Track, type TrackHeard } from '../lib/api'
+import { api, type HubRoute, type Place, type RouteProfile, type Track, type TrackHeard } from '../lib/api'
 import { plural, shortAgo } from '../lib/format'
 import { useHub, useService } from '../lib/hub'
 import { MAP_PREFS_KEY, readPrefs, usePrefs } from '../lib/prefs'
@@ -18,7 +18,8 @@ import { usePoll } from '../lib/usePoll'
 import { type Basemap, type Flavor, maplibregl } from '../map/engine'
 import { COLORS } from '../map/colors'
 import { type Bbox, boundsOf, boxOf, COORD_FORMATS, type CoordFormat, formatCoord, formatDistance, type LngLat } from '../map/geo'
-import { type CoverageBox, CoverageLayer, type FeatureKind, FeaturesLayer, HIT_LAYERS, LineLayer, NodesLayer, PositionLayer } from '../map/layers'
+import { type CoverageBox, CoverageLayer, HIT_LAYERS, LineLayer, NodesLayer, PositionLayer, RouteEndsLayer, RouteLayer } from '../map/layers'
+import { type FeatureKind, FeaturesLayer, SelectedPointLayer } from '../map/placesLayer'
 import { MapPopup, MapView, usePointer } from '../map/MapView'
 import { DraftLayer, withoutLast } from '../map/draft'
 import { leavesOf } from '../map/cluster'
@@ -27,7 +28,11 @@ import { DrawBar, type Tool } from './map/DrawBar'
 import { type LayerKey, LAYERS, LayersPanel } from './map/LayersPanel'
 import { OfflinePanel } from './map/OfflinePanel'
 import { PlacesPanel } from './map/PlacesPanel'
-import { InfoPopup, LocationPopup, type Origin, PlacePopup } from './map/Popups'
+import { InfoPopup, LocationPopup, type Origin } from './map/Popups'
+import { PlacePopup } from './map/PlacePopup'
+import { RouteBar } from './map/RouteBar'
+import { useGuide, useGuideId } from './map/useGuide'
+import { profileOf, RouteStartContext, useRoute } from './map/useRoute'
 import { LiveGpsControl } from '../map/LiveGpsControl'
 import { type MapWeather, WeatherLayer } from '../map/meshLayers'
 import { NodePopup } from './mesh/NodePopup'
@@ -42,12 +47,12 @@ import { weatherText } from './mesh/util'
 import { HEARD_SHOW, HeardLayers, HeardRows, type HeardPopupInfo, type HeardShow, heardPopup } from './map/TrackHeard'
 import { TracksPanel } from './map/TracksPanel'
 import { SensorPopup } from './map/SensorPopup'
-import { HEAT_SHOW, HeardHeatLayers, HeatRows, type HeatShow, thingPopup, thingRows, useHeardHeat } from './map/HeardHeat'
+import { HEAT_SHOW, HeardHeatLayers, HeatRows, type HeatShow, isSensor, thingPopup, thingRows, useHeardHeat } from './map/HeardHeat'
 import { HAZARD_SHOW, HazardLayers, hazardPlace, HazardPopup, HazardRows, type HazardShow, useHazardMap } from './map/Hazards'
 import { basemapList, fromInternet, pickBasemap } from './map/useBasemaps'
 import { TerrainLayer, type TerrainShow } from '../map/terrain'
 import { type SensorOnMap, SensorPlacesBar, SensorPlacesLayer, sensorBounds } from './map/SensorPlaces'
-import { useHashDetail, useSubPage } from '../lib/route'
+import { type RouteTarget, takeRouteTarget, useHashDetail, useSubPage } from '../lib/route'
 import { anchorOf, duration, KIND_LABEL, verticesOf } from './map/util'
 
 // what the user chose is kept in the browser: the map opens as it was left
@@ -165,6 +170,27 @@ const hitAt = (map: MapLibre, e: Pick<MapMouseEvent, 'point' | 'lngLat'>): Popup
     return { kind: hit.layer.id === 'nodes' ? 'node' : 'aircraft', at, props }
 }
 
+/** A whole route in the part of the map its bar and an open window leave free. */
+const fitRoute = (map: MapLibre | null, box?: Bbox) => {
+    if (!map || !box) {
+        return
+    }
+    const area = map.getContainer().getBoundingClientRect()
+    const pane = map.getContainer().parentElement?.querySelector('.map-window')?.getBoundingClientRect()
+    // a phone's window is a sheet over the lower part, elsewhere it stands on the right
+    const sheet = pane && pane.width > area.width * 0.9
+    map.fitBounds(
+        [
+            [box[0], box[1]],
+            [box[2], box[3]]
+        ],
+        {
+            padding: { top: 70, left: 60, right: pane && !sheet ? pane.width + 40 : 60, bottom: sheet ? pane.height + 20 : Math.min(180, area.height / 4) },
+            maxZoom: 16
+        }
+    )
+}
+
 const fit = (map: MapLibre | null, box?: Bbox) => {
     if (map && box) {
         map.fitBounds(
@@ -244,8 +270,11 @@ export const MapPage: React.FC = () => {
     const slow = pane === 'offline' ? 2500 : 30000
     const maps = usePoll(api.maps.list, slow)
     const tiles = usePoll(api.tiles.list, slow)
-    // the map never wakes the GPS by itself: the live position control does (map/LiveGpsControl.tsx)
-    const live = usePoll(api.map.live, 3000)
+    // the map never wakes the GPS by itself: the live position control does (map/LiveGpsControl.tsx), and "Go" on a
+    // route (`follow`). Then also while the window is hidden: 30 s without a poll and the GPS sleeps
+    const guideId = useGuideId()
+    const guiding = guideId[0] !== undefined
+    const live = usePoll(() => api.map.live(guiding), guiding ? 2000 : 3000, guiding ? 6000 : undefined, [guiding])
     const places = usePoll(api.places.list, 60000)
 
     const regions = useMemo(() => maps.data?.regions ?? [], [maps.data])
@@ -462,6 +491,76 @@ export const MapPage: React.FC = () => {
         }
     }, [map, savedLine])
 
+    // routes ---------------------------------------------------------------------------------
+
+    const mapRef = useRef(map)
+    mapRef.current = map
+    // while one follows a route the map stays on the position: no jump to the whole of a new one
+    const route = useRoute((ready) => !guiding && fitRoute(mapRef.current, boundsOf(ready.coords)))
+    const guide = useGuide(route, fix, guideId)
+    const [away, setAway] = useState(false)
+    useEffect(() => {
+        setAway(false)
+        if (!map || !guide.on) {
+            return
+        }
+        const dragged = () => setAway(true)
+        map.on('dragstart', dragged)
+        return () => {
+            map.off('dragstart', dragged)
+        }
+    }, [map, guide.on])
+    const closeUp = useRef(false)
+    useEffect(() => {
+        if (!guide.on) {
+            closeUp.current = false
+        } else if (map && fix && !away) {
+            // near once, then the zoom is the user's
+            const zoom = closeUp.current ? map.getZoom() : Math.max(map.getZoom(), route.active?.profile === 'car' ? 15 : 16)
+            closeUp.current = true
+            map.easeTo({ center: [fix.lon, fix.lat], zoom, duration: 1000 })
+        }
+    }, [map, guide.on, fix?.received, away]) // eslint-disable-line react-hooks/exhaustive-deps
+    const pickingStart = Boolean(route.picking)
+    const startRoute = useCallback(
+        (target: RouteTarget, profile: RouteProfile) => {
+            setPopup(undefined)
+            setTool(undefined)
+            void route.start({ ...target, profile })
+            // the places of one sensor have the bar under the map: they give way
+            if (window.location.hash.startsWith('#/map/sensor/')) {
+                window.location.hash = '#/map'
+            }
+        },
+        [route.start]
+    )
+    // `#/map/route/<target>`: "Route here" in a popup of another page
+    useEffect(() => {
+        const target = takeRouteTarget()
+        if (target) {
+            const { profile, ...point } = target
+            centered.current = true
+            startRoute(point, profileOf(profile).value)
+        }
+    }, [sub, detail]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // a target picked on another page may be out of the view: the map goes to it once, then it is the user's to move
+    const nextAt = route.next?.join()
+    useEffect(() => {
+        // the target of the route on the map is known already: another start or Reroute moves nothing
+        if (map && route.next && nextAt !== route.active?.to.join() && !map.getBounds().contains(route.next)) {
+            map.easeTo({ center: route.next })
+        }
+    }, [map, nextAt]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    /** Offline maps, with the view on the part of the route no stored vector map covers. */
+    const showOutside = ({ coords }: HubRoute) => {
+        const outside = coords.filter(([lon, lat]) => !regions.some(({ bbox: b }) => lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3]))
+        setPane('offline')
+        // once the window is there: the view leaves room for it
+        window.setTimeout(() => fitRoute(mapRef.current, boundsOf(outside.length ? outside : coords)), 50)
+    }
+
     // clicks, drawing ----------------------------------------------------------------------
 
     const onClick = useRef<(e: MapMouseEvent) => void>(() => undefined)
@@ -470,7 +569,11 @@ export const MapPage: React.FC = () => {
             return
         }
         const at: LngLat = [e.lngLat.lng, e.lngLat.lat]
-        if (tool?.kind === 'box') {
+        if (route.picking) {
+            // on a saved point or a node: from it, not from beside it
+            const hit = hitAt(map, e)
+            route.startFrom(hit?.kind === 'place' || hit?.kind === 'node' ? hit.at : at)
+        } else if (tool?.kind === 'box') {
             if (tool.points.length) {
                 setBox(boxOf(tool.points[0], at))
                 setTool(undefined)
@@ -506,7 +609,7 @@ export const MapPage: React.FC = () => {
     /** A right click: the popup of what is under it, or of the spot itself. */
     const onContext = useRef<(e: Pick<MapMouseEvent, 'point' | 'lngLat'>) => void>(() => undefined)
     onContext.current = (e) => {
-        if (map && !tool) {
+        if (map && !tool && !route.picking) {
             setPopup(hitAt(map, e) ?? { kind: 'location', at: [e.lngLat.lng, e.lngLat.lat] })
         }
     }
@@ -574,7 +677,7 @@ export const MapPage: React.FC = () => {
     const popupOpen = Boolean(popup)
     const placesOpen = sensorId !== undefined
     useEffect(() => {
-        if (!popupOpen && !placesOpen) {
+        if (!popupOpen && !placesOpen && !pickingStart) {
             return
         }
         // Escape closes the popup first, then puts away the places of the one sensor shown
@@ -584,19 +687,21 @@ export const MapPage: React.FC = () => {
             }
             if (popupOpen) {
                 setPopup(undefined)
+            } else if (pickingStart) {
+                route.cancelPicking()
             } else {
                 window.location.hash = '#/map'
             }
         }
         window.addEventListener('keydown', key)
         return () => window.removeEventListener('keydown', key)
-    }, [popupOpen, placesOpen])
+    }, [popupOpen, placesOpen, pickingStart]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // with a tool: no zoom on a double click, Escape takes back a point while drawing. The cursor of a line or an
     // area is set by DraftLayer (crosshair, a hand over a point that takes a click), of a box here.
     const toolKind = tool?.kind
     const drawingRef = useRef(Boolean(toolKind))
-    drawingRef.current = Boolean(toolKind)
+    drawingRef.current = Boolean(toolKind) || pickingStart
     useEffect(() => {
         if (!map || !toolKind) {
             return
@@ -627,6 +732,7 @@ export const MapPage: React.FC = () => {
 
     const startTool = (kind: Tool['kind'], points: LngLat[] = []) => {
         setPopup(undefined)
+        route.cancelPicking()
         setTool(tool?.kind === kind && !points.length ? undefined : { kind, points, drawing: true })
     }
 
@@ -738,7 +844,7 @@ export const MapPage: React.FC = () => {
         onClose: () => setPopup(undefined)
     }
 
-    return (
+    const page = (
         <div className='map-page'>
             {basemap ? (
                 <MapView
@@ -760,9 +866,16 @@ export const MapPage: React.FC = () => {
                     />
                     {/* one sensor's own heat is shown (`#/map/sensor/<id>`): the heat of everything waits behind it */}
                     <HeardHeatLayers heat={sensorId !== undefined ? undefined : heat} />
+                    <RouteLayer
+                        coordinates={route.active?.coords}
+                        faded={Boolean(route.next)}
+                        passed={guide.passed}
+                        under={`${JSON.stringify(prefs.relief)} ${Boolean(heat) && sensorId === undefined}`}
+                    />
                     <FeaturesLayer
                         collection={places.data}
                         hidden={hidden}
+                        without={route.active?.place}
                         selected={popup?.kind === 'place' ? popup.id : undefined}
                     />
                     <LineLayer
@@ -801,6 +914,11 @@ export const MapPage: React.FC = () => {
                             <MapSondes sondes={data?.sondes ?? []} />
                         </React.Suspense>
                     )}
+                    <RouteEndsLayer
+                        from={route.next ? route.nextFrom : route.active?.from}
+                        to={route.next ?? route.active?.to}
+                        labels={Boolean(route.next)}
+                    />
                     <PositionLayer
                         fix={fix}
                         station={data?.station}
@@ -808,6 +926,12 @@ export const MapPage: React.FC = () => {
                         showStation={show.station}
                     />
                     <SensorPlacesLayer shown={sensorId !== undefined ? sensorShown : undefined} />
+                    {popup?.kind === 'place' && shownPlace?.properties.kind === 'point' && !hidden.includes('point') && (
+                        <SelectedPointLayer
+                            key={shownPlace.id}
+                            place={shownPlace}
+                        />
+                    )}
                     <DraftLayer
                         draft={tool}
                         box={pane === 'offline' || tool?.kind === 'box' ? box : undefined}
@@ -833,7 +957,7 @@ export const MapPage: React.FC = () => {
                             onClose={popupProps.onClose}
                         >
                             <PlacePopup
-                                key={`${shownPlace.id}:${shownPlace.properties.updated}`}
+                                key={shownPlace.id}
                                 place={shownPlace}
                                 at={popup.at}
                                 {...popupProps}
@@ -843,6 +967,14 @@ export const MapPage: React.FC = () => {
                                         await places.refresh()
                                     } catch (e) {
                                         toast((e as Error).message, 'error')
+                                    }
+                                }}
+                                onFollow={async (profile) => {
+                                    if (await route.follow(shownPlace.id, profile)) {
+                                        setPopup(undefined)
+                                        // a phone's window lies over the bar with "Go"
+                                        setPane(undefined)
+                                        fitRoute(map, boundsOf(verticesOf(shownPlace)))
                                     }
                                 }}
                                 onDelete={async () => {
@@ -1180,6 +1312,23 @@ export const MapPage: React.FC = () => {
                 />
             )}
 
+            {!tool && sensorId === undefined && (
+                <RouteBar
+                    route={route}
+                    guide={guide}
+                    here={fix ? [fix.lon, fix.lat] : undefined}
+                    onChangeStart={() => {
+                        setPopup(undefined)
+                        setTool(undefined)
+                        route.changeStart()
+                    }}
+                    onBack={away ? () => setAway(false) : undefined}
+                    station={data?.station}
+                    online={Boolean(online)}
+                    onOffline={showOutside}
+                />
+            )}
+
             {tool && (
                 <DrawBar
                     key={tool.kind}
@@ -1250,7 +1399,7 @@ export const MapPage: React.FC = () => {
                                     onShow={(kind, on) => {
                                         update({ heat: { ...prefs.heat, [kind]: on } })
                                         // the sensors are switched off: the places of the one shown go too
-                                        if (kind === 'sensor' && !on && sensorId !== undefined) {
+                                        if (isSensor(kind) && !on && sensorId !== undefined) {
                                             window.location.hash = '#/map'
                                         }
                                     }}
@@ -1262,11 +1411,24 @@ export const MapPage: React.FC = () => {
                     {pane === 'places' && (
                         <PlacesPanel
                             collection={places.data}
-                            selected={popup?.kind === 'place' ? popup.id : undefined}
+                            selected={popup?.kind === 'place' ? popup.id : route.active?.place}
                             format={prefs.coords}
-                            onSelect={showPlace}
-                            onChanged={() => void places.refresh()}
+                            onSelect={(place) =>
+                                // a start is being picked: a point of the list is one too
+                                route.picking && place.geometry.type === 'Point' ? route.startFrom(place.geometry.coordinates as LngLat) : showPlace(place)
+                            }
+                            onChanged={() => {
+                                void places.refresh()
+                                // a route saved leaves the last ones, one deleted comes back
+                                void route.refresh()
+                            }}
                             onImport={() => fileInput.current?.click()}
+                            history={route.history}
+                            active={route.active?.id}
+                            onOpenRoute={async (r) => {
+                                await route.open(r)
+                                fitRoute(map, boundsOf([r.from, r.to]))
+                            }}
                         />
                     )}
                     {pane === 'tracks' && (
@@ -1320,4 +1482,7 @@ export const MapPage: React.FC = () => {
             />
         </div>
     )
+
+    // the popups start a route right here; on other pages they open this one
+    return <RouteStartContext.Provider value={startRoute}>{page}</RouteStartContext.Provider>
 }
