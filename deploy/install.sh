@@ -69,6 +69,32 @@ install -m 644 "$APP/deploy/modprobe/uconsole-hub-rtlsdr.conf" /etc/modprobe.d/u
 if lsmod | grep -q '^dvb_usb_rtl28xxu'; then
     modprobe -r dvb_usb_rtl28xxu 2>/dev/null || echo '>>> DVB driver holds the SDR dongle: reboot to free it'
 fi
+# Sondes: the decoders of project RS (github.com/rs1729/RS, GPL: built here from its sources, never copied
+# into this repo). One commit is pinned: a new one is taken by changing it here.
+SONDE_BIN=/usr/local/lib/uconsole-hub/sonde
+SONDE_COMMIT=a69621005be4ffc174ca7ae172c9183661097f2a
+if [ "$(cat "$SONDE_BIN/.commit" 2>/dev/null)" != "$SONDE_COMMIT" ]; then
+    dpkg -s gcc >/dev/null 2>&1 || apt-get install -y -qq gcc libc6-dev >/dev/null
+    echo '>>> Building the sonde decoders'
+    src=$(mktemp -d)
+    if git -C "$src" init -q && git -C "$src" fetch -q --depth 1 https://github.com/rs1729/RS.git "$SONDE_COMMIT" \
+            && git -C "$src" checkout -q FETCH_HEAD; then
+        (
+            cd "$src/demod/mod"
+            gcc -O2 -c demod_mod.c && gcc -O2 -c bch_ecc_mod.c
+            for name in rs41mod lms6Xmod meisei100mod; do gcc -O2 "$name.c" demod_mod.o bch_ecc_mod.o -lm -o "$name"; done
+            for name in dfm09mod m10m20mod imet54mod mp3h1mod mts01mod; do gcc -O2 "$name.c" demod_mod.o -lm -o "$name"; done
+            gcc -O2 ../../scan/dft_detect.c -lm -o dft_detect
+            gcc -O2 ../../imet/imet4iq.c -lm -o imet4iq
+            install -d "$SONDE_BIN"
+            install -m 755 rs41mod lms6Xmod meisei100mod dfm09mod m10m20mod imet54mod mp3h1mod mts01mod dft_detect imet4iq "$SONDE_BIN/"
+        ) 2>/tmp/uconsole-sonde-build.log && echo "$SONDE_COMMIT" > "$SONDE_BIN/.commit" \
+            || echo '>>> Sonde decoders not built: Sondes will not decode (the errors are in /tmp/uconsole-sonde-build.log)'
+    else
+        echo '>>> Sonde decoders not fetched (no internet?): Sondes will not decode until the next deploy'
+    fi
+    rm -rf "$src"
+fi
 # optional services the hub starts on demand never start at boot (those that are installed)
 for unit in readsb.service ollama.service; do
     systemctl disable --quiet "$unit" 2>/dev/null || true
@@ -145,6 +171,38 @@ if [ ! -d "$ASSETS/fonts/Noto Sans Regular" ]; then
     rm -rf "$tmp"
 fi
 install -d -o "$USER_NAME" -g "$USER_NAME" /var/lib/uconsole-hub/maps
+
+# routes: BRouter, a Java program the hub runs for one route at a time (hub/routing.py). Its road files are
+# downloaded by the hub. Not under backend/ or deploy/: deploy.sh clears what it does not know there
+BROUTER_VERSION=1.7.11
+BROUTER_SHA256=d90c0849020d93bec4e0c194f5904b65b768db7a1af72cac3390d9cde7b2693e  # brouter-1.7.11.zip
+BROUTER="$APP/brouter"
+if ! dpkg -s openjdk-17-jre-headless >/dev/null 2>&1; then
+    echo '>>> Installing openjdk-17-jre-headless'
+    apt-get install -y -qq openjdk-17-jre-headless >/dev/null \
+        || echo '>>> Java not installed (no internet?): no routes until the next deploy'
+fi
+if [ "$(cat "$BROUTER/.version" 2>/dev/null)" != "$BROUTER_VERSION" ]; then
+    echo ">>> BRouter $BROUTER_VERSION"
+    tmp=$(mktemp -d)
+    if curl -fsSL -o "$tmp/brouter.zip" "https://github.com/abrensch/brouter/releases/download/v$BROUTER_VERSION/brouter-$BROUTER_VERSION.zip" \
+            && echo "$BROUTER_SHA256  $tmp/brouter.zip" | sha256sum -c --quiet \
+            && python3 -m zipfile -e "$tmp/brouter.zip" "$tmp"; then
+        src="$tmp/brouter-$BROUTER_VERSION"
+        install -d -m 755 "$BROUTER" "$BROUTER/profiles"
+        install -m 644 "$src/brouter-$BROUTER_VERSION-all.jar" "$BROUTER/brouter.jar"
+        install -m 644 "$src"/profiles2/{lookups.dat,hiking-mountain.brf,trekking.brf} "$BROUTER/profiles/"
+        echo "$BROUTER_VERSION" > "$BROUTER/.version"
+    else
+        echo '>>> BRouter not fetched (no internet?): no routes until the next deploy'
+    fi
+    rm -rf "$tmp"
+fi
+# the car profile is ours: taken again at every deploy
+if [ -d "$BROUTER/profiles" ]; then
+    install -m 644 "$APP/deploy/routing/car.brf" "$BROUTER/profiles/car.brf"
+fi
+install -d -o "$USER_NAME" -g "$USER_NAME" /var/lib/uconsole-hub/roads
 
 # desktop SDR apps: wrapper that borrows the dongle from the hub (menu entries installed by deploy.sh)
 install -m 0755 "$APP/deploy/uconsole-sdr-run" /usr/local/bin/uconsole-sdr-run
@@ -225,6 +283,7 @@ install -m 644 "$APP/deploy/uconsole-hub.socket" "$APP/deploy/uconsole-hub.servi
     "$APP/deploy/uconsole-mesh.service" "$APP/deploy/uconsole-powersave.service" \
     "$APP/deploy/uconsole-noaa.service" "$APP/deploy/uconsole-console.socket" "$APP/deploy/uconsole-adsb.service" \
     "$APP/deploy/uconsole-sdr.service" "$APP/deploy/uconsole-sensors.service" \
+    "$APP/deploy/uconsole-sondes.service" \
     "$APP/deploy/uconsole-survey.service" "$APP/deploy/uconsole-audio.socket" \
     /etc/systemd/system/
 # Web console: its shells belong to the desktop user
@@ -241,7 +300,7 @@ systemctl enable --quiet --now uconsole-audio.socket
 systemctl stop uconsole-audio.service 2>/dev/null || true
 # every service in services.toml is started by the hub, never by systemd at boot: the hub brings back
 # what ran before the reboot (Mesh on a new card); the web console and the SDR receiver never
-systemctl disable --quiet uconsole-mesh.service uconsole-noaa.service uconsole-adsb.service uconsole-sdr.service uconsole-sensors.service uconsole-survey.service 2>/dev/null || true
+systemctl disable --quiet uconsole-mesh.service uconsole-noaa.service uconsole-adsb.service uconsole-sdr.service uconsole-sensors.service uconsole-sondes.service uconsole-survey.service 2>/dev/null || true
 # a running console keeps its sessions across a deploy; the new code is used after its next start
 systemctl stop uconsole-hub.service
 systemctl restart uconsole-hub.socket
@@ -249,6 +308,6 @@ systemctl start uconsole-hub.service
 # the daemons take the new code only if they run now: stopped in the hub = stays stopped, and a dongle
 # another service or a desktop app holds is not taken
 systemctl try-restart uconsole-mesh.service uconsole-noaa.service uconsole-adsb.service uconsole-sdr.service \
-    uconsole-sensors.service uconsole-survey.service
+    uconsole-sensors.service uconsole-sondes.service uconsole-survey.service
 sleep 2
 systemctl is-active uconsole-hub.service

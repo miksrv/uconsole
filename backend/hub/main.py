@@ -17,12 +17,13 @@ from pydantic import BaseModel
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
-from . import (adsb_api, sensors_api, alerts, audio, auth, cache, config, console_api, display, dongle, gps, hazards, hazards_api, health, hotspot, journal, llm,
-               location, maps_api,
-               mesh_api, power, proc, sdr_config, services, system, trackrec)
+from . import (adsb_api, sensors_api, sondes_api, sondes_status, alerts, audio, auth, cache, config, console_api, display, dongle, gps, hazards, hazards_api, health, hotspot, journal, llm,
+               location, maps, maps_api,
+               mesh_api, power, proc, routes_api, routing, sdr_config, services, system, trackrec)
 from .metrics import RANGES, metrics
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s: %(message)s')
+logging.getLogger('httpx').setLevel(logging.WARNING)  # a line per tile or feed request buried the hub's own log
 
 
 async def _kept(name: str, run) -> None:
@@ -47,7 +48,8 @@ async def lifespan(_app: FastAPI):
     watcher = journal.Watcher(_service_states)
     tasks = [asyncio.create_task(_kept(name, run)) for name, run in (
         ('power', power.monitor.run), ('gps', follower.run), ('metrics', metrics.run), ('journal', watcher.run),
-        ('track extras', trackrec.collectors.run), ('hazards', hazards.runner.run), ('dongle watch', _watch_dongle))]
+        ('track extras', trackrec.collectors.run), ('hazards', hazards.runner.run), ('dongle watch', _watch_dongle),
+        ('roads', maps.keep_roads))]
     # once per boot: start what ran before the reboot (Meshtastic, ADS-B...)
     tasks.append(asyncio.create_task(_restore_services()))
     # the services that use the position start now: the position bus gets a fresh fix if the sky allows
@@ -67,6 +69,7 @@ async def lifespan(_app: FastAPI):
         task.cancel()
     # let the metrics task save its history
     await asyncio.gather(*tasks, return_exceptions=True)
+    await routing.engine.close()
     journal.hub_stopping(await _system_stopping())
 
 
@@ -88,10 +91,12 @@ async def _service_states() -> dict[str, tuple[str, str]]:
 app = FastAPI(title='uConsole Hub', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(adsb_api.router)
 app.include_router(sensors_api.router)
+app.include_router(sondes_api.router)
 app.include_router(console_api.router)
 app.include_router(hazards_api.router)
 app.include_router(maps_api.router)
 app.include_router(mesh_api.router)
+app.include_router(routes_api.router)
 SERVICES = services.load_services()
 journal.service_pages.update({s.id: s.url[1:] for s in SERVICES.values() if s.url and s.url.startswith('/#/')})
 _control_lock = services.control_lock
@@ -642,21 +647,21 @@ def read_alerts():
     return {'ok': True}
 
 
-@app.websocket('/api/alerts/audio')
-async def alerts_audio(ws: WebSocket):
-    """The broadcast the NOAA watcher hears, for a page that listens: int16 mono, alerts.AUDIO_RATE."""
+async def _feed_to_page(ws: WebSocket, path, read_one, service: str) -> None:
+    """What a daemon sends on its unix socket, passed to a page as binary messages (`read_one(reader)` gives
+    the next one, b'' at the end) until either side leaves."""
     await ws.accept()
     if not auth.same_origin(ws) or not (auth.is_local(ws) or auth.has_session(ws)):
         await ws.close(code=4401, reason='Not logged in')
         return
     try:
-        reader, writer = await asyncio.open_unix_connection(str(alerts.AUDIO_SOCKET))
+        reader, writer = await asyncio.open_unix_connection(str(path))
     except OSError:
-        await ws.close(code=4503, reason='NOAA is not listening')
+        await ws.close(code=4503, reason=f'{service} is not listening')
         return
 
     async def down():
-        while block := await reader.read(8192):
+        while block := await read_one(reader):
             await ws.send_bytes(block)
 
     async def up():  # nothing comes from the page but its leaving
@@ -665,16 +670,37 @@ async def alerts_audio(ws: WebSocket):
 
     tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
     try:
-        _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        for task in pending:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-    finally:
         writer.close()
     try:
-        await ws.close(code=4503, reason='NOAA stopped listening')
+        await ws.close(code=4503, reason=f'{service} stopped listening')
     except (RuntimeError, WebSocketDisconnect):
         pass  # the browser left first
+
+
+async def _scope_message(reader: asyncio.StreamReader) -> bytes:
+    try:
+        size = int.from_bytes(await reader.readexactly(2), 'little')
+        return await reader.readexactly(size)
+    except asyncio.IncompleteReadError:
+        return b''  # the service stopped
+
+
+@app.websocket('/api/sondes/scope')
+async def sondes_scope(ws: WebSocket):
+    """What the Sondes service's decoder sees, for the Decoder window of its page: the messages of
+    hub/sdr_scope.py, one a WebSocket message, while the page looks."""
+    await _feed_to_page(ws, sondes_status.SCOPE_SOCKET, _scope_message, 'Sondes')
+
+
+@app.websocket('/api/alerts/audio')
+async def alerts_audio(ws: WebSocket):
+    """The broadcast the NOAA watcher hears, for a page that listens: int16 mono, alerts.AUDIO_RATE."""
+    await _feed_to_page(ws, alerts.AUDIO_SOCKET, lambda reader: reader.read(8192), 'NOAA')
 
 
 async def _restart_noaa_if_armed():
