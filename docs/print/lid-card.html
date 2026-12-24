@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>uConsole lid card</title>
+<!--
+    One card for the inside of the 3D-printed screen lid: the frequencies on the left, the keys on the right.
+    Edit the content below, then render: docs/print/render.sh (PDF next to this file).
+    Size: --card-w / --card-h = the flat area inside the lid of the printed "Light Armor" case, measured 106 x 58 mm (2026-12-18).
+    Final layout the user approved: padding 2 mm / 2.2 mm, font 6 pt, footer 0.92 em. Fits exactly; a new line needs another one out.
+    Fn layer is from the stock firmware source, not yet checked by pressing the keys on the device.
+    Cut along the edge of the black card (no bleed, no crop marks). --bleed adds a margin of black past the cut if ever wanted.
+    Print at 100 % ("Actual size"), check the 50 mm ruler.
+
+    Sources (checked 2026-12-18):
+      NOAA Bay Area transmitters  https://www.weather.gov/mtr/nwr
+      Airport frequencies         https://www.airnav.com/airport/KSFO (KOAK, KSJC), FAA data of 2026-11-26
+      Fn layer                    clockworkpi/uConsole Code/uconsole_keyboard/keymaps.ino (stock firmware)
+      Desktop keys                /etc/xdg/labwc/rc.xml + ~/.config/labwc/rc.xml on the device (labwc -m merges them)
+      Meshtastic slots            djb2(preset name) % 104 channels of 250 kHz from 902 MHz (LongFast = 906.875 checks out)
+    Colours: the hub's dark theme (frontend/src/styles.css).
+    Privacy: region-level data only. No coordinates, no passwords, no channel keys, no Wi-Fi QR.
+-->
+<style>
+    @font-face { font-family: 'JBM'; font-weight: 400; src: url('../../frontend/node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2'), local('JetBrains Mono'); }
+    @font-face { font-family: 'JBM'; font-weight: 600; src: url('../../frontend/node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2') format('woff2'), local('JetBrains Mono SemiBold'); }
+
+    :root {
+        /* Measured flat area inside the lid, mm. Change these two. */
+        --card-w: 106mm;
+        --card-h: 58mm;
+        --fs: 6pt;
+        --bleed: 0mm;
+
+        --bg: #121211;
+        --text: #e6e4df;
+        --text-2: #b4b1aa;
+        --text-dim: #8e8c85;
+        --line: #3d3b36;
+        --red: #ef8a80;
+        --sky: #7bb8e0;
+        --green: #6cc784;
+        --rose: #f08ab2;
+        --purple: #b9a0f2;
+        --amber: #e5a35f;
+    }
+    @page { size: letter; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+        font-family: 'JBM', 'JetBrains Mono', ui-monospace, monospace;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .sheet {
+        width: 8.5in;
+        height: 11in;
+        padding: 20mm 12mm;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10mm;
+        background: #fff;
+    }
+    /* Crop marks sit outside the bleed, in line with the cut. */
+    .crop { position: relative; padding: 6mm; }
+    .crop i { position: absolute; background: #000; }
+    .crop .h { width: 3mm; height: 0.15mm; }
+    .crop .v { width: 0.15mm; height: 3mm; }
+    .tl.h, .bl.h { left: 0; } .tr.h, .br.h { right: 0; }
+    .tl.h, .tr.h { top: calc(6mm + var(--bleed)); } .bl.h, .br.h { bottom: calc(6mm + var(--bleed)); }
+    .tl.v, .bl.v { left: calc(6mm + var(--bleed)); } .tr.v, .br.v { right: calc(6mm + var(--bleed)); }
+    .tl.v, .tr.v { top: 0; } .bl.v, .br.v { bottom: 0; }
+    .crop .bleed { padding: var(--bleed); background: var(--bg); }
+
+    .card {
+        width: var(--card-w);
+        height: var(--card-h);
+        padding: 2mm 2.2mm;
+        background: var(--bg);
+        color: var(--text);
+        font-size: var(--fs);
+        line-height: 1.24;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr auto;
+        gap: 1.2mm 2mm;
+        overflow: hidden;
+    }
+    .col { min-width: 0; display: flex; flex-direction: column; gap: 0.9mm; }
+    .col + .col { border-left: 0.15mm solid var(--line); padding-left: 2mm; }
+
+    h2 {
+        margin: 0 0 0.3mm;
+        font-size: 1em;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        display: flex;
+        align-items: baseline;
+        gap: 0.8mm;
+        border-bottom: 0.15mm solid currentColor;
+        padding-bottom: 0.2mm;
+    }
+    h2 small { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-dim); margin-left: auto; font-size: 0.9em; }
+    .noaa h2 { color: var(--red); }
+    .air h2 { color: var(--sky); }
+    .data h2 { color: var(--rose); }
+    .fn h2 { color: var(--purple); }
+    .desk h2 { color: var(--amber); }
+
+    table { border-collapse: collapse; }
+    td { padding: 0 1.4mm 0 0; vertical-align: top; white-space: nowrap; }
+    td.f { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    td.n { color: var(--text-2); white-space: normal; }
+    td.k { font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 0 1.6mm; font-variant-numeric: tabular-nums; }
+    .grid span b { font-weight: 400; color: var(--text-dim); margin-right: 0.6mm; }
+    .grid span.star { color: var(--red); font-weight: 600; }
+    .note { color: var(--text-dim); }
+    .warn { color: var(--red); font-weight: 600; }
+    .foot {
+        grid-column: 1 / -1;
+        border: 0.15mm solid var(--line);
+        border-radius: 1mm;
+        padding: 0.15mm 1.1mm;
+        font-size: 0.92em;
+        display: flex;
+        justify-content: space-between;
+        gap: 2mm;
+        white-space: nowrap;
+    }
+    .foot div { display: flex; gap: 1.2mm; align-items: baseline; }
+    .foot b { font-weight: 600; letter-spacing: 0.06em; font-size: 0.9em; }
+    .foot .hub b { color: var(--green); }
+    .foot .mesh b { color: var(--green); }
+    .foot span { color: var(--text-2); }
+    .foot em { font-style: normal; font-weight: 600; color: var(--text); }
+
+    .ruler { display: flex; align-items: center; gap: 3mm; font: 8pt 'JBM', monospace; color: #555; }
+    .ruler div { width: 50mm; height: 2mm; border: 0.2mm solid #000; border-top: 0; }
+    @media screen { body { background: #ddd; } .sheet { margin: 10px auto; box-shadow: 0 1px 6px #0003; } }
+</style>
+</head>
+<body>
+<div class="sheet">
+    <div class="crop">
+        <div class="bleed">
+            <div class="card">
+
+                <!-- ============ LEFT: FREQUENCIES (MHz) ============ -->
+                <div class="col">
+                    <div class="noaa">
+                        <h2>NOAA weather <small>NFM · ★ KZZ75 ours</small></h2>
+                        <div class="grid">
+                            <span><b>1</b>162.550</span><span><b>2</b>162.400</span><span><b>3</b>162.475</span><span class="star"><b>4</b>162.425</span>
+                            <span><b>5</b>162.450</span><span><b>6</b>162.500</span><span><b>7</b>162.525</span>
+                        </div>
+                    </div>
+                    <div class="data">
+                        <h2>Data <small>MHz</small></h2>
+                        <table>
+                            <tr><td class="f">1090</td><td class="n">ADS-B</td><td class="f">433.92</td><td class="n">sensors</td></tr>
+                            <tr><td class="f">913.125</td><td class="n">Mesh</td><td class="f">315</td><td class="n">sensors</td></tr>
+                        </table>
+                    </div>
+                    <div class="air">
+                        <h2>Emergency / calling</h2>
+                        <table>
+                            <tr><td class="f">121.500</td><td class="n">air guard, AM</td></tr>
+                            <tr><td class="f">156.800</td><td class="n">marine 16 distress</td></tr>
+                            <tr><td class="f">462.675</td><td class="n">GMRS 20, travel</td></tr>
+                            <tr><td class="f">146.520</td><td class="n">2 m calling</td></tr>
+                            <tr><td class="f">27.065</td><td class="n">CB 9, AM</td></tr>
+                        </table>
+                    </div>
+                    <div class="air">
+                        <h2>Airports <small>ATIS · Tower, AM</small></h2>
+                        <table>
+                            <tr><td class="k">SFO</td><td class="f">118.85</td><td class="f">120.5</td></tr>
+                            <tr><td class="k">OAK</td><td class="f">133.775</td><td class="f">118.3</td></tr>
+                            <tr><td class="k">SJC</td><td class="f">126.95</td><td class="f">124.0</td></tr>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- ============ RIGHT: KEYS ============ -->
+                <div class="col">
+                    <div class="fn">
+                        <h2>Fn keys</h2>
+                        <table>
+                            <tr><td class="k">Fn Esc</td><td class="n"><span class="warn">keyboard lock</span> on/off</td></tr>
+                            <tr><td class="k">Fn 1…0 - =</td><td class="n">F1…F12</td></tr>
+                            <tr><td class="k">Fn ↑ ↓ ← →</td><td class="n">PgUp PgDn Home End</td></tr>
+                            <tr><td class="k">Fn Bksp</td><td class="n">Delete</td></tr>
+                            <tr><td class="k">Fn Tab</td><td class="n">Caps Lock</td></tr>
+                            <tr><td class="k">Fn , / .</td><td class="n">screen − / +</td></tr>
+                            <tr><td class="k">Fn Space</td><td class="n">key backlight</td></tr>
+                            <tr><td class="k">Vol ⇧Vol</td><td class="n">volume − / +</td></tr>
+                            <tr><td class="k">Fn Vol</td><td class="n">mute</td></tr>
+                            <tr><td class="k">Fn Select</td><td class="n">screenshot</td></tr>
+                        </table>
+                    </div>
+                    <div class="desk">
+                        <h2>Desktop</h2>
+                        <table>
+                            <tr><td class="k">Ctrl Alt T</td><td class="n">terminal</td></tr>
+                            <tr><td class="k">Ctrl Alt W</td><td class="n">Wi-Fi</td></tr>
+                            <tr><td class="k">Ctrl Alt L</td><td class="n">lock screen</td></tr>
+                            <tr><td class="k">Ctrl Alt Del</td><td class="n">shut down</td></tr>
+                            <tr><td class="k">Alt Tab / F4</td><td class="n">switch / close</td></tr>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- ============ BOTTOM: HOW TO REACH IT ============ -->
+                <div class="foot">
+                    <div class="hub"><b>HUB</b><span><em>clockworkpi.local</em> · hotspot <em>10.42.0.1</em></span></div>
+                    <div class="mesh"><b>MESH</b><span><em>Ember Station</em> · EMBR · !6757ad39</span></div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+    <div class="ruler"><div></div>50 mm: measure after printing, must be exact</div>
+</div>
+</body>
+</html>
