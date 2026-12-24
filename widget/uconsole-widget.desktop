@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=uConsole Hub widget
+Comment=Desktop card with hub address and services
+Exec=/usr/bin/lwrespawn /usr/local/bin/uconsole-widget
+NoDisplay=true
