@@ -31,12 +31,14 @@ class FeatureBody(BaseModel):
     name: str = ''
     note: str = ''
     color: str = ''
+    icon: str = ''
 
 
 class FeaturePatch(BaseModel):
     name: str | None = None
     note: str | None = None
     color: str | None = None
+    icon: str | None = None
     geometry: dict | None = None
 
 
@@ -229,7 +231,7 @@ def get_features():
 @router.post('/api/features', dependencies=[Depends(auth.require_auth)])
 def create_feature(body: FeatureBody):
     try:
-        return features.create(body.kind, body.name, body.geometry, body.note, body.color)
+        return features.create(body.kind, body.name, body.geometry, body.note, body.color, body.icon)
     except features.FeatureError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -247,7 +249,7 @@ def export_features(format: str = 'gpx', ids: str | None = None):
 @router.patch('/api/features/{feature_id}', dependencies=[Depends(auth.require_auth)])
 def update_feature(feature_id: int, body: FeaturePatch):
     try:
-        feature = features.update(feature_id, body.name, body.note, body.color, body.geometry)
+        feature = features.update(feature_id, body.name, body.note, body.color, body.geometry, body.icon)
     except features.FeatureError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not feature:
@@ -289,7 +291,7 @@ def map_live(request: Request, follow: bool = False):
     aircraft = [
         {'hex': a['hex'], 'flight': a['flight'] or '', 'reg': a['reg'], 'type': a['type'], 'lat': a['lat'], 'lon': a['lon'],
          'alt': a['alt'], 'ground': a['ground'], 'track': a['track'] if a['track'] is not None else a['heading'], 'speed': a['gs'],
-         'seen': a['seenPos'], 'category': a['category'], 'emergency': a['emergency']}
+         'seen': a['seenPos'], 'posAt': a['posAt'], 'category': a['category'], 'emergency': a['emergency']}
         for a in adsb_api.aircraft_now()[1] if a['lat'] is not None
     ]
     # 150 kB every 3 s with five hundred nodes: compressed, and 304 while nothing moved
