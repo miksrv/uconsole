@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sondes
+Comment=Weather balloons on 400-406 MHz: where they fly and what they measure
+Exec=/usr/local/bin/uconsole-hub-app --compact sondes
+Icon=/usr/share/uconsole-hub/icons/sondes.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

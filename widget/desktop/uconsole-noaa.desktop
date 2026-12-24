@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=NOAA
+Comment=NOAA Weather Radio: emergency alerts and the broadcast
+Exec=/usr/local/bin/uconsole-hub-app --compact noaa
+Icon=/usr/share/uconsole-hub/icons/noaa.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

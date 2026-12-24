@@ -1,0 +1,36 @@
+#!/bin/sh
+# Open the hub on the uConsole screen as an app window (no tabs or address bar).
+# Usage: uconsole-hub-app [--compact] [page]   e.g. uconsole-hub-app '#/mesh' or uconsole-hub-app mesh
+#        --compact: the window starts with the sidebar collapsed (the desktop section icons)
+#        uconsole-hub-app --warm   start Chromium without a window (session autostart)
+#
+# A cold Chromium start on the CM4 takes seconds. The session starts it once without a window
+# and keeps it running (--keep-alive-for-test: Chromium on Linux quits after its last window
+# otherwise); every launch then only asks that process for a new window, under a second.
+# If it is not running, the launch itself becomes the kept process.
+# Own Chromium profile, so it does not mix with the normal browser session.
+profile="$HOME/.config/uconsole-hub-app"
+platform=""
+if [ -n "$WAYLAND_DISPLAY" ]; then
+    platform="--ozone-platform=wayland"
+fi
+if [ "${1:-}" = "--warm" ]; then
+    # after login, out of the way of the rest of the session start
+    sleep 15
+    window="--no-startup-window"
+else
+    query=""
+    if [ "${1:-}" = "--compact" ]; then
+        query="?sidebar=collapsed"
+        shift
+    fi
+    page=${1:-}
+    case "$page" in ''|'#'*) ;; *) page="#/$page" ;; esac
+    window="--app=http://localhost/$query$page"
+fi
+# --autoplay-policy: the Receiver page plays as soon as it opens, without a click first.
+# --start-maximized applies to windows of the kept process: after changing a flag here, stop it
+# (find it with pgrep -x chromium and its cmdline: pkill -f with the profile path also matches the ssh command) and run uconsole-hub-app --warm again
+exec chromium "$window" --class=uconsole-hub $platform --start-maximized \
+    --user-data-dir="$profile" --no-first-run --keep-alive-for-test \
+    --autoplay-policy=no-user-gesture-required

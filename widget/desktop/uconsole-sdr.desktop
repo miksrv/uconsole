@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SDR
+Comment=SDR receiver: waterfall, FM, AM and SSB, recordings
+Exec=/usr/local/bin/uconsole-hub-app --compact sdr
+Icon=/usr/share/uconsole-hub/icons/sdr.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

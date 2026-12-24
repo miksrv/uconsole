@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Local AI
+Comment=Chat with the local model (Ollama)
+Exec=/usr/local/bin/uconsole-hub-app --compact ai
+Icon=/usr/share/uconsole-hub/icons/ai.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

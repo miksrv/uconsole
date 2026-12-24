@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mesh
+Comment=Meshtastic chats, nodes and mesh map
+Exec=/usr/local/bin/uconsole-hub-app --compact mesh
+Icon=/usr/share/uconsole-hub/icons/mesh.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

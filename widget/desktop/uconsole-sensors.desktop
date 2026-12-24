@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sensors
+Comment=Wireless sensors around: weather stations, thermometers, alarms, tire pressure (rtl_433)
+Exec=/usr/local/bin/uconsole-hub-app --compact sensors
+Icon=/usr/share/uconsole-hub/icons/sensors.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

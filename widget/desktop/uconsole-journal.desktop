@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Journal
+Comment=What happened on the uConsole: messages, alerts, power, GPS, services
+Exec=/usr/local/bin/uconsole-hub-app --compact journal
+Icon=/usr/share/uconsole-hub/icons/journal.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

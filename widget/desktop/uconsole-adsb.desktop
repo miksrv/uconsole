@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ADS-B
+Comment=Aircraft overhead: live map, history and messages
+Exec=/usr/local/bin/uconsole-hub-app --compact adsb
+Icon=/usr/share/uconsole-hub/icons/adsb.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

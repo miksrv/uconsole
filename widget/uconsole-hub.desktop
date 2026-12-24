@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=uConsole Hub
+Comment=Device status and services
+Exec=/usr/local/bin/uconsole-hub-app
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+StartupWMClass=uconsole-hub

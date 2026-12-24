@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=uConsole Hub (background browser)
+Comment=Keeps Chromium running without a window so hub windows open fast
+Exec=/usr/local/bin/uconsole-hub-app --warm
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

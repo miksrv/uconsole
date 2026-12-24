@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GPS
+Comment=GPS receiver: satellites, precision and its raw output
+Exec=/usr/local/bin/uconsole-hub-app --compact gps
+Icon=/usr/share/uconsole-hub/icons/gps.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub

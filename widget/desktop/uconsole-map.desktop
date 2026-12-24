@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Map
+Comment=Offline maps, GPS, tracks and places
+Exec=/usr/local/bin/uconsole-hub-app --compact map
+Icon=/usr/share/uconsole-hub/icons/map.svg
+Categories=Utility;
+StartupWMClass=uconsole-hub
