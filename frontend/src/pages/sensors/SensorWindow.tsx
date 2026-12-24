@@ -56,7 +56,7 @@ export const SensorWindow: React.FC<{
             const info = fieldInfo(key)
             return info.unit ? `${info.label}, ${info.unit}` : info.label
         }
-        const base = { t, step, seconds: Number(hours) * 3600, min: 'data' as const, fit: true }
+        const base = { t, step, seconds: Number(hours) * 3600, min: 'data' as const, fit: true, join: true }
         if (keys.length === 2) {
             const [left, right] = keys
             const spec: LineSpec = {

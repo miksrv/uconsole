@@ -21,6 +21,8 @@ interface PopupNode {
     humidity?: number | null
     pressure?: number | null
     env_time?: number | null
+    /** bits of its position, where the page knows them */
+    pos_precision?: number | null
 }
 
 interface Props {
@@ -65,6 +67,7 @@ export const NodePopup: React.FC<Props> = ({ node, at, mine, format, origin, not
                 at={at}
                 format={format}
                 origin={mine ? undefined : origin}
+                label={mine ? undefined : node.long_name || node.short_name || node.id}
             />
             {note && <div className='dim small'>{note}</div>}
             <div className='popup-actions'>

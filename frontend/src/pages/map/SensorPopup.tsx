@@ -13,7 +13,7 @@ import type { CoordFormat, LngLat } from '../../map/geo'
 import { KindChip } from '../sensors/KindChip'
 import { useSensorWindow } from '../sensors/sensorContext'
 import { fieldInfo, formatValue, mainValues, maybeNoise, sensorIdentity, sensorTitle, textValues } from '../sensors/fields'
-import { CoordsInline, FromOrigin, type Origin, PopupHead } from './Popups'
+import { CoordsInline, FromOrigin, type Origin, PopupHead, RouteHere } from './Popups'
 
 /** What was heard at this dot, when the dot is one moment of a track (else the sensor's latest values are shown). */
 export interface SensorMoment {
@@ -141,6 +141,10 @@ export const SensorPopup: React.FC<Props> = ({ id, at, where, moment, format, or
             <FromOrigin
                 at={at}
                 origin={origin}
+            />
+            <RouteHere
+                at={at}
+                label={sensor ? sensorTitle(sensor) : 'Sensor'}
             />
             <div className='popup-actions'>
                 <Button

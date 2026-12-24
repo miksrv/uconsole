@@ -2,11 +2,10 @@ import React, { useEffect, useState } from 'react'
 
 import { Icon } from '../../components/Icon'
 import { Button, Skeleton, useToast } from '../../components/ui'
-import type { Place } from '../../lib/api'
+import type { RouteProfile } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
 import { bearing, type CoordFormat, distance, formatBearing, formatCoord, formatDistance, type LngLat } from '../../map/geo'
-import { FEATURE_COLORS, KIND_COLOR } from '../../map/colors'
-import { KIND_LABEL, measureOf } from './util'
+import { PROFILES, useStartRoute } from './useRoute'
 
 /** Where things are measured from: the GPS fix, else the saved station. */
 export interface Origin {
@@ -44,7 +43,7 @@ const useCoords = (at: LngLat, format: CoordFormat): [string, () => Promise<void
 }
 
 /** Coordinates as a read-only field: a click on the text switches the format, the button copies. */
-const Coords: React.FC<{ at: LngLat; format: CoordFormat; onFormat: () => void }> = ({ at, format, onFormat }) => {
+export const Coords: React.FC<{ at: LngLat; format: CoordFormat; onFormat: () => void }> = ({ at, format, onFormat }) => {
     const [text, copy] = useCoords(at, format)
     return (
         <div className='coords'>
@@ -94,6 +93,51 @@ export const FromOrigin: React.FC<{ at: LngLat; origin?: Origin; plain?: boolean
             From {origin.label}: {formatDistance(distance(origin.at, at))}, azimuth {formatBearing(bearing(origin.at, at))}
         </div>
     ) : null
+
+/** A route to a point. */
+export const RouteHere: React.FC<{ at: LngLat; label: string }> = ({ at, label }) => {
+    const start = useStartRoute()
+    return (
+        <RouteWays
+            title='Route here'
+            onPick={(profile) => start({ to: at, label }, profile)}
+        />
+    )
+}
+
+/** "Route", then how to go: three actions, none looks chosen (user's rule 2026-12-23). The first has the keyboard's focus. */
+export const RouteWays: React.FC<{ title: string; onPick: (profile: RouteProfile) => void }> = ({ title, onPick }) => {
+    const [open, setOpen] = useState(false)
+    if (!open) {
+        return (
+            <Button
+                icon='route'
+                title={title}
+                onClick={() => setOpen(true)}
+            >
+                Route
+            </Button>
+        )
+    }
+    return (
+        <div
+            className='route-ways'
+            role='group'
+            aria-label={title}
+        >
+            {PROFILES.map((p) => (
+                <Button
+                    key={p.value}
+                    icon={p.icon}
+                    autoFocus={p === PROFILES[0]}
+                    onClick={() => onPick(p.value)}
+                >
+                    {p.label}
+                </Button>
+            ))}
+        </div>
+    )
+}
 
 interface LocationProps {
     at: LngLat
@@ -180,109 +224,19 @@ export const LocationPopup: React.FC<LocationProps> = ({ at, format, onFormat, o
                     Save
                 </Button>
             </form>
-            <Button
-                icon='ruler'
-                onClick={onMeasure}
-            >
-                Measure from here
-            </Button>
-        </div>
-    )
-}
-
-interface PlaceProps {
-    place: Place
-    at: LngLat
-    format: CoordFormat
-    onFormat: () => void
-    origin?: Origin
-    onChange: (patch: { name?: string; note?: string; color?: string }) => Promise<void>
-    onDelete: () => void
-    onClose: () => void
-}
-
-/** A saved point, route or area: its figures, name, note and colour. */
-export const PlacePopup: React.FC<PlaceProps> = ({ place, at, format, onFormat, origin, onChange, onDelete, onClose }) => {
-    const props = place.properties
-    const [name, setName] = useState(props.name)
-    const [note, setNote] = useState(props.note)
-    const dirty = name.trim() !== props.name || note.trim() !== props.note
-    const current = props.color || KIND_COLOR[props.kind]
-    return (
-        <div className='popup'>
-            <PopupHead
-                title={KIND_LABEL[props.kind]}
-                onClose={onClose}
-            />
-            {props.kind === 'point' ? (
-                <Coords
+            <div className='popup-actions'>
+                <Button
+                    icon='ruler'
+                    title='Measure from here'
+                    onClick={onMeasure}
+                >
+                    Measure
+                </Button>
+                <RouteHere
                     at={at}
-                    format={format}
-                    onFormat={onFormat}
+                    label={formatCoord(at[1], at[0])}
                 />
-            ) : (
-                <div>{measureOf(place, format)}</div>
-            )}
-            <FromOrigin
-                at={at}
-                origin={origin}
-            />
-            <form
-                className='popup-fields'
-                onSubmit={(e) => {
-                    e.preventDefault()
-                    void onChange({ name, note })
-                }}
-            >
-                <input
-                    value={name}
-                    aria-label='Name'
-                    onChange={(e) => setName(e.target.value)}
-                />
-                <textarea
-                    value={note}
-                    rows={2}
-                    placeholder='Note: water, shelter, hazard…'
-                    aria-label='Note'
-                    onChange={(e) => setNote(e.target.value)}
-                />
-                <div className='swatches'>
-                    {FEATURE_COLORS.map((color, index) => (
-                        <button
-                            key={color}
-                            type='button'
-                            className={`swatch${current === color ? ' active' : ''}`}
-                            style={{ background: color }}
-                            aria-label={`Colour ${index + 1}`}
-                            aria-pressed={current === color}
-                            onClick={() => void onChange({ color })}
-                        />
-                    ))}
-                </div>
-                <div className='row between'>
-                    <Button
-                        icon='delete'
-                        onClick={onDelete}
-                    >
-                        Delete
-                    </Button>
-                    <span className='row'>
-                        <Button
-                            href={`/api/features/export?format=gpx&ids=${props.id}`}
-                            title='Download as GPX'
-                        >
-                            GPX
-                        </Button>
-                        <Button
-                            type='submit'
-                            variant='primary'
-                            disabled={!dirty}
-                        >
-                            Save
-                        </Button>
-                    </span>
-                </div>
-            </form>
+            </div>
         </div>
     )
 }
@@ -301,21 +255,37 @@ interface InfoProps {
     children?: React.ReactNode
 }
 
-/** Where a point is, as a gray line under its facts: the coordinates copy on a click, then how far it is. */
-export const PointPlace: React.FC<{ at: LngLat; format: CoordFormat; origin?: Origin }> = ({ at, format, origin }) => (
-    <div className='popup-place dim small'>
-        <div>
-            <CoordsInline
+interface PointPlaceProps {
+    at: LngLat
+    format: CoordFormat
+    origin?: Origin
+    /** the name of the point: with it a route can be made there */
+    label?: string
+}
+
+/** Where a point is, as a gray line under its facts: the coordinates copy on a click, then how far it is, and a route to it. */
+export const PointPlace: React.FC<PointPlaceProps> = ({ at, format, origin, label }) => (
+    <>
+        <div className='popup-place dim small'>
+            <div>
+                <CoordsInline
+                    at={at}
+                    format={format}
+                />
+            </div>
+            <FromOrigin
                 at={at}
-                format={format}
+                origin={origin}
+                plain
             />
         </div>
-        <FromOrigin
-            at={at}
-            origin={origin}
-            plain
-        />
-    </div>
+        {label && (
+            <RouteHere
+                at={at}
+                label={label}
+            />
+        )}
+    </>
 )
 
 /** A point on a map (aircraft, track, hazard, something heard): read only. */
@@ -341,6 +311,7 @@ export const InfoPopup: React.FC<InfoProps> = ({ title, lines, notes, at, format
                 at={at}
                 format={format}
                 origin={origin}
+                label={title}
             />
             {children}
         </div>

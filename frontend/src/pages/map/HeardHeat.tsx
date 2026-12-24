@@ -21,13 +21,18 @@ import { kindLabel, sensorIdentity } from '../sensors/fields'
 import type { ClusterRow } from './ClusterPopup'
 
 export type HeatShow = Record<HeatKind, boolean>
-export const HEAT_SHOW: HeatShow = { wifi: false, bluetooth: false, sensor: false }
+export const HEAT_SHOW: HeatShow = { wifi: false, bluetooth: false, sensor: false, tpms: false }
 
 const HEAT_KINDS: { kind: HeatKind; label: string; one: string; color: string }[] = [
     { kind: 'wifi', label: 'Wi-Fi networks', one: 'network', color: HEARD_COLORS.wifi },
     { kind: 'bluetooth', label: 'Bluetooth devices', one: 'device', color: HEARD_COLORS.bluetooth },
-    { kind: 'sensor', label: 'Sensors', one: 'sensor', color: SENSOR_COLORS.tpms }
+    { kind: 'sensor', label: 'Sensors', one: 'sensor', color: SENSOR_COLORS.weather },
+    // tire sensors ride around town: their heat follows the roads, not where something is (user's choice 2026-12-21)
+    { kind: 'tpms', label: 'Tire sensors', one: 'sensor', color: SENSOR_COLORS.tpms }
 ]
+
+/** A sensor of any type, tire sensors included. */
+export const isSensor = (kind: HeatKind): kind is 'sensor' | 'tpms' => kind === 'sensor' || kind === 'tpms'
 
 const CELLS = 'heat-cells'
 const THINGS = 'heat-things'
@@ -101,7 +106,7 @@ const radius = (level: number): ExpressionSpecification => {
     return ['interpolate', ['exponential', 2], ['zoom'], 0, atZero, 24, atZero * 2 ** 24]
 }
 
-const thingColor = (t: HeardThing) => (t.kind === 'sensor' ? SENSOR_COLORS[t.info.type ?? 'other'] : HEARD_COLORS[t.kind])
+const thingColor = (t: HeardThing) => (isSensor(t.kind) ? SENSOR_COLORS[t.info.type ?? 'other'] : HEARD_COLORS[t.kind])
 
 const thingName = (t: HeardThing): string =>
     t.kind === 'wifi' ? t.name || '(hidden network)' : t.kind === 'bluetooth' ? t.name || t.key : t.name || t.info.model || 'Sensor'
@@ -197,7 +202,7 @@ export const HeardHeatLayers: React.FC<{ heat?: HeardHeat }> = ({ heat }) => {
                           type: 'Feature',
                           geometry: { type: 'Point', coordinates: [t.lon, t.lat] },
                           // a label only for what has a name: a street of bare addresses says nothing
-                          properties: { id: t.id, color: thingColor(t), label: t.name ?? (t.kind === 'sensor' ? thingName(t) : '') }
+                          properties: { id: t.id, color: thingColor(t), label: t.name ?? (isSensor(t.kind) ? thingName(t) : '') }
                       }))
                   }
                 : EMPTY,
@@ -266,7 +271,7 @@ export const thingRows = (heat: HeardHeat | undefined, ids: number[]): ClusterRo
                   {
                       id: String(t.id),
                       name: thingName(t),
-                      note: t.kind === 'sensor' ? kindLabel(t.info.type ?? 'other') : t.kind === 'wifi' ? 'Wi-Fi' : 'Bluetooth',
+                      note: isSensor(t.kind) ? kindLabel(t.info.type ?? 'other') : t.kind === 'wifi' ? 'Wi-Fi' : 'Bluetooth',
                       color: thingColor(t)
                   }
               ]
@@ -325,7 +330,7 @@ export const HeatRows: React.FC<{ show: HeatShow; onShow: (kind: HeatKind, on: b
                               : 'Zoom in to see each one where it was strongest.'}
                     </>
                 ) : (
-                    'A heat map of what was heard on the way: Wi-Fi and Bluetooth from the scans of your tracks (switched on in a track’s settings), sensors from the Sensors logger.'
+                    'A heat map of what was heard on the way: Wi-Fi and Bluetooth from the scans of your tracks (switched on in a track’s settings), sensors from the Sensors logger. Tire sensors ride around town, so they have a switch of their own; along a track they are shown in any case.'
                 )}
             </div>
         </>
@@ -339,10 +344,10 @@ const signal = (t: HeardThing): string =>
         ? ''
         : t.kind === 'wifi'
           ? `Strongest here: ${t.best} %`
-          : `Strongest here: ${t.best.toFixed(t.kind === 'sensor' ? 1 : 0)} ${t.kind === 'bluetooth' ? 'dBm' : 'dB'}`
+          : `Strongest here: ${t.best.toFixed(isSensor(t.kind) ? 1 : 0)} ${t.kind === 'bluetooth' ? 'dBm' : 'dB'}`
 
 const seen = (t: HeardThing): string => {
-    const times = t.kind === 'sensor' ? plural(t.seen, 'transmission') : `in ${plural(t.seen, 'scan')}`
+    const times = isSensor(t.kind) ? plural(t.seen, 'transmission') : `in ${plural(t.seen, 'scan')}`
     return t.last - t.first < 60 ? `Heard ${times}, ${dateTime(t.last)}` : `Heard ${times}, ${dateTime(t.first)} to ${dateTime(t.last)}`
 }
 
@@ -378,10 +383,10 @@ export const thingPopup = (heat: HeardHeat | undefined, ids: number[]): ThingPop
                     .join(' · ')
     return {
         title: thingName(t),
-        sensor: t.kind === 'sensor' ? Number(t.key) : undefined,
+        sensor: isSensor(t.kind) ? Number(t.key) : undefined,
         lines: [what, signal(t)].filter(Boolean),
         notes: [
-            t.kind !== 'sensor' && thingName(t) !== t.key ? t.key : '',
+            !isSensor(t.kind) && thingName(t) !== t.key ? t.key : '',
             t.kind === 'bluetooth' && t.info.changing ? 'Its address changes: the same device comes back under another one' : '',
             seen(t),
             others.length

@@ -889,6 +889,7 @@ const AirportPopup: React.FC<{
             at={at}
             format='dd'
             origin={origin}
+            label={detail?.name ?? ident}
         />
     </div>
 )
