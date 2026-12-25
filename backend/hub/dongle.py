@@ -15,11 +15,14 @@ The result is in RAM (`/run/uconsole-hub/dongle.json`): a cold start clears it, 
 """
 
 import asyncio
+import logging
 import signal
 import time
 
 from .config import RUN_DIR
 from .state import fresh, write_json
+
+log = logging.getLogger('dongle')
 
 FILE = RUN_DIR / 'dongle.json'
 RTL_SDR = '/usr/bin/rtl_sdr'  # the rtl-sdr package, like alerts.rtl_tool
@@ -51,6 +54,20 @@ def verdict(low: float, high: float) -> str:
     return 'ok' if ratio >= ALIVE_RATIO else 'deaf' if ratio < DEAF_RATIO else 'unknown'
 
 
+async def leave(proc: asyncio.subprocess.Process, tries: int = 10) -> bool:
+    """Wait for an rtl tool that was told to stop, telling it again. False: it hangs and is left alone, as a
+    SIGKILL can wedge the dongle."""
+    for _ in range(tries):
+        try:
+            await asyncio.wait_for(proc.wait(), 2)
+            return True
+        except TimeoutError:
+            if proc.returncode is None:
+                proc.send_signal(signal.SIGTERM)
+    log.warning('an rtl tool (pid %s) does not exit', proc.pid)
+    return False
+
+
 async def _capture(gain: float) -> float:
     # this rtl_sdr ignores -n when it writes to a pipe (measured 2026-12-16: it never stops), so the samples are
     # counted here and it is stopped with SIGINT. Never SIGKILL a tool that streams from the dongle.
@@ -69,8 +86,8 @@ async def _capture(gain: float) -> float:
     try:
         _rest, err = await asyncio.wait_for(proc.communicate(), 5)
     except TimeoutError:
-        proc.kill()
-        await proc.wait()
+        if not await leave(proc):
+            raise Busy('the tool that reads the dongle does not stop')
         err = b''
     if len(out) < 2 * SAMPLES:
         text = err.decode(errors='replace')

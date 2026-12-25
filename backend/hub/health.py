@@ -152,12 +152,12 @@ def gps_receiver() -> dict:
     started = f.connected_at
     if f.connected and started and now - started > GPS_SILENT_SECONDS and (f.last_nmea or 0) < started:
         return _check('gps', 'GPS receiver', 'fail', 'Silent: gpsd gets nothing from it', '#/gps')
+    if f.error:  # of the last try: what it sent hours ago says nothing about now
+        return _check('gps', 'GPS receiver', 'fail', f.error, '#/gps')
     if f.last_nmea:
         minutes = (now - f.last_nmea) / 60
         when = 'now' if minutes < 1 else time.strftime('at %H:%M', time.localtime(f.last_nmea))
         return _check('gps', 'GPS receiver', 'ok', f'Sent data {when}', '#/gps')
-    if f.error:
-        return _check('gps', 'GPS receiver', 'fail', f.error, '#/gps')
     return _check('gps', 'GPS receiver', 'unknown', 'Not asked since the hub started', '#/gps')
 
 

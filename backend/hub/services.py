@@ -128,6 +128,11 @@ async def states(services: dict[str, Service]) -> dict[str, dict]:
     return found
 
 
+def in_use(service: Service, states: dict[str, dict]) -> bool:
+    """The service holds its hardware now. One that failed does not, though it is not `stopped`."""
+    return any(states[u]['active'] not in ('inactive', 'failed') for u in service.units)
+
+
 def overall_state(unit_info: list[dict]) -> str:
     active = [u['active'] for u in unit_info]
     if any(a == 'failed' for a in active):
@@ -145,7 +150,8 @@ def overall_state(unit_info: list[dict]) -> str:
 
 # Desktop apps (SDR++, SDRangel...) take a resource through deploy/uconsole-sdr-run, which calls the hub.
 # The holder is kept with the wrapper's pid, so a crashed wrapper does not block the resource forever.
-HOLDERS_FILE = STATE_DIR / 'holders.json'
+# In RAM: after a power cut the pid may belong to something else.
+HOLDERS_FILE = RUN_DIR / 'holders.json'
 
 
 def holders() -> dict[str, dict]:
@@ -343,7 +349,7 @@ async def reconcile(services: dict[str, Service]) -> None:
         if overall_state([found[u] for u in s.units]) != 'stopped':
             continue
         rivals = [o for o in services.values() if o.id != s.id and set(o.uses) & set(s.uses)]
-        if all(overall_state([found[u] for u in o.units]) == 'stopped' for o in rivals):
+        if not any(in_use(o, found) for o in rivals):
             await resume(s)
 
 

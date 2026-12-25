@@ -491,7 +491,8 @@ class GpsFollower:
                 await self._follow()
                 self.error = None
             except Exception as e:  # whatever it is (a full disk, an odd report from gpsd): the follower goes on
-                self.error = f'gpsd: {e}'
+                self.error = ('Silent: gpsd gets nothing from the receiver' if self.connected else 'gpsd does not answer') \
+                    if isinstance(e, TimeoutError) else f'gpsd: {e}'
                 log.warning('%s', self.error)
                 self.raw.write('hub', self.error)
             finally:
@@ -523,6 +524,7 @@ class GpsFollower:
                 self.stream.append({'seq': self.seq, 'time': now, 'kind': 'json' if line[:1] == b'{' else 'nmea', 'text': text})
                 if line[:1] == b'$':
                     self.last_nmea = now  # the receiver itself talks (the health check)
+                    self.error = None
                     name = text[1:6]
                     entry = self.sentences.setdefault(name, {'count': 0, 'last': now})
                     entry['count'] += 1

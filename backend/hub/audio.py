@@ -9,6 +9,7 @@ import json
 from . import cache, config
 
 CACHE_KEY = 'audio'
+_setting = asyncio.Lock()
 
 
 class AudioError(RuntimeError):
@@ -47,5 +48,8 @@ async def change(volume: float | None = None, muted: bool | None = None) -> dict
         request['volume'] = max(0.0, min(1.0, volume))
     if muted is not None:
         request['muted'] = muted
-    cache.drop(CACHE_KEY)
-    return await cache.cached(CACHE_KEY, 4, lambda: _ask(request))
+    async with _setting:  # in the order they came, each one sent
+        try:
+            return await _ask(request)
+        finally:
+            cache.drop(CACHE_KEY)

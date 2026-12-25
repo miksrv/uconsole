@@ -76,18 +76,18 @@ def _run_state() -> dict:
 async def _running(service_id: str) -> bool:
     s = SERVICES[service_id]
     states = await services.unit_states(list(s.units))
-    return services.overall_state([states[u] for u in s.units]) != 'stopped'
+    return services.in_use(s, states)
 
 
 async def apply() -> list[str]:
     """Make the dongle service and Bluetooth match "a track records with these settings" (or "no track").
     Called after a start, a stop and a change of the settings. Returns what the user should know."""
     notes: list[str] = []
-    recording = gps.get().recording is not None
-    s = settings()
-    run = _run_state()
-    want = s['radio'] if recording and s['radio'] in RADIO else None
-    async with services.control_lock:
+    async with services.control_lock:  # all of it: a stop may come while the start still waits for the service
+        recording = gps.get().recording is not None
+        s = settings()
+        run = _run_state()
+        want = s['radio'] if recording and s['radio'] in RADIO else None
         try:
             ours = run.get('service')
             if ours and ours != want:
@@ -96,8 +96,8 @@ async def apply() -> list[str]:
                     await services.control(SERVICES, ours, 'stop')
                     journal.service_action(ours, SERVICES[ours].name, 'stop', 'The track recording ended.')
                 # what the track pushed off the dongle comes back (NOAA resumes by itself: it is a fallback)
-                for other in run.pop('pushed', []):
-                    if want is None and other in SERVICES and not await _running(other):
+                for other in run.pop('pushed', []) if want is None else []:
+                    if other in SERVICES and not await _running(other):
                         await services.control(SERVICES, other, 'start')
                         journal.service_action(other, SERVICES[other].name, 'start', 'The track recording ended: the SDR dongle is free again.')
                         break  # one dongle: only the first can have it
@@ -106,7 +106,7 @@ async def apply() -> list[str]:
                 run['service'] = want
                 name = SERVICES[want].name
                 journal.service_action(want, name, 'start', 'A track is recorded.')
-                run['pushed'] = [other for other in stopped if not SERVICES[other].fallback]
+                run['pushed'] = run.get('pushed', []) + [other for other in stopped if not SERVICES[other].fallback]
                 for other in stopped:
                     journal.service_action(other, SERVICES[other].name, 'stop', f'To free the SDR dongle for {name}.')
                     notes.append(f'{SERVICES[other].name} {"paused" if SERVICES[other].fallback else "stopped"}: {name} has the SDR dongle.')
@@ -116,18 +116,18 @@ async def apply() -> list[str]:
             notes.append(f'The radio did not start: {e}')
         finally:
             cache.drop('units')
-    # Bluetooth: turned on for the scans if it was off, and off again after
-    try:
-        if recording and s['bluetooth']:
-            if not run.get('bluetooth') and await power.bluetooth_powered() is False:
-                await power.set_bluetooth(True)
-                run['bluetooth'] = True
-        elif run.get('bluetooth'):
-            run['bluetooth'] = False
-            await power.set_bluetooth(False)
-    except RuntimeError as e:
-        notes.append(f'Bluetooth: {e}')
-    write_json(RUN_FILE, run)
+        # Bluetooth: turned on for the scans if it was off, and off again after
+        try:
+            if recording and s['bluetooth']:
+                if not run.get('bluetooth') and await power.bluetooth_powered() is False:
+                    await power.set_bluetooth(True)
+                    run['bluetooth'] = True
+            elif run.get('bluetooth'):
+                run['bluetooth'] = False
+                await power.set_bluetooth(False)
+        except RuntimeError as e:
+            notes.append(f'Bluetooth: {e}')
+        write_json(RUN_FILE, run)
     return notes
 
 

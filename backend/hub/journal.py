@@ -28,6 +28,7 @@ LEVELS = ('info', 'notice', 'warning', 'alert')
 SOURCES = ('mesh', 'noaa', 'adsb', 'sondes', 'hazards', 'power', 'gps', 'track', 'services', 'system')
 KEEP_DAYS = 180
 POLL_SECONDS = 15
+RESTART_LOOKS = 5           # so many looks that find a service starting: it does not stay up
 UNITS_SECONDS = 60          # unit states for failures: one systemctl call a minute (shared with the pages)
 HEARTBEAT_SECONDS = 120     # "last seen" for a power loss is this exact
 BACKFILL_SECONDS = 7 * 86400  # the first run copies the last week of messages and alerts
@@ -217,6 +218,8 @@ def news(after: int | None, passing: int | None = None) -> dict:
         rows = [] if after is None else db.execute(
             "SELECT id, time, source, level, title, text, link FROM events WHERE id > ? AND quiet = 0 AND time > ? "
             "AND (level != 'info' OR source = 'noaa') ORDER BY id LIMIT 20", (after, time.time() - NEWS_AGE)).fetchall()
+    if len(rows) == 20:
+        last = rows[-1]['id']  # the rest with the next question
     return {'last': last, 'events': [{**dict(r), 'sound': _sound(r)} for r in rows] + told, 'passingLast': passing_last}
 
 
@@ -309,6 +312,8 @@ class Watcher:
         self._sondes: sqlite3.Connection | None = None
         self._sonde_bursts: set[str] = set()  # the flights whose burst was told since the hub started
         self._services: dict[str, str] = {}
+        self._tries: dict[str, int] = {}     # looks (one a minute) that found it starting
+        self._looping: set[str] = set()
         self._units_at = 0.0
         self._beat_at = 0.0
         self._trim_at = 0.0
@@ -497,6 +502,14 @@ class Watcher:
         for service_id, (name, state) in states.items():
             before = self._services.get(service_id)
             self._services[service_id] = state
+            # one that ends and is started again by systemd all the time never becomes `failed`
+            tries = self._tries[service_id] = max(0, self._tries.get(service_id, 0) + (1 if state == 'starting' else -1))
+            if tries == RESTART_LOOKS and service_id not in self._looping:
+                self._looping.add(service_id)
+                add('services', 'warning', f'{name} does not stay up', 'It ends and starts again. Look at its log, or stop it.',
+                    service_link(service_id))
+            elif not tries:
+                self._looping.discard(service_id)
             if before is None or before == state:
                 continue
             if state == 'failed':

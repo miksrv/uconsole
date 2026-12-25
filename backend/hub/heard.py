@@ -278,10 +278,12 @@ def _index_sensors(conn: sqlite3.Connection) -> None:
     try:
         count, top = sensors.execute('SELECT COUNT(*), COALESCE(MAX(packet), 0) FROM places').fetchone()
         was = _get(conn, 'sensors', {'count': 0, 'top': 0})
-        if (count, top) == (was['count'], was['top']):
+        # a place first taken from the saved position is corrected later, in the same row
+        saved_before = sensors.execute("SELECT COUNT(*) FROM places WHERE source = 'saved' AND packet <= ?", (was['top'],)).fetchone()[0]
+        if (count, top, saved_before) == (was['count'], was['top'], was.get('saved')):
             return
         newer = sensors.execute('SELECT COUNT(*) FROM places WHERE packet > ?', (was['top'],)).fetchone()[0]
-        appended = count == was['count'] + newer
+        appended = count == was['count'] + newer and saved_before == was.get('saved')
         rows = sensors.execute(
             'SELECT p.device, p.time, p.lat, p.lon, p.rssi, d.model, d.ident, d.channel, d.name, d.data '
             'FROM places p JOIN devices d ON d.id = p.device WHERE p.packet > ? ORDER BY p.time',
@@ -303,7 +305,8 @@ def _index_sensors(conn: sqlite3.Connection) -> None:
             conn.execute("DELETE FROM cells WHERE kind IN ('sensor', 'tpms')")
             conn.execute("DELETE FROM things WHERE kind IN ('sensor', 'tpms')")
         batch.write(conn)
-        _set(conn, 'sensors', {'count': count, 'top': top})
+        saved = sensors.execute("SELECT COUNT(*) FROM places WHERE source = 'saved' AND packet <= ?", (top,)).fetchone()[0]
+        _set(conn, 'sensors', {'count': count, 'top': top, 'saved': saved})
         conn.execute('COMMIT')
     except sqlite3.Error:
         if conn.in_transaction:

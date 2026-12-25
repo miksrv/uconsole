@@ -13,8 +13,8 @@ from . import cache, proc
 
 PROFILE = 'uconsole-hotspot'
 ENV_FILE = Path('/etc/uconsole-hub/hotspot.env')
-LEASES = Path('/var/lib/NetworkManager/dnsmasq-wlan0.leases')
 NMCLI = '/usr/bin/nmcli'
+IW = '/usr/sbin/iw'
 
 
 class HotspotError(RuntimeError):
@@ -43,11 +43,13 @@ async def _nmcli(*args: str, timeout: float = 30) -> str:
     return out
 
 
-def _clients() -> int:
+async def _clients() -> int:
+    """Devices joined to the hotspot (the leases of NetworkManager can be read by root only)."""
     try:
-        return sum(1 for line in LEASES.read_text().splitlines() if line.strip())
-    except OSError:
+        _code, out, _err = await proc.run(IW, 'dev', 'wlan0', 'station', 'dump', timeout=5, stderr='drop')
+    except (OSError, TimeoutError):
         return 0
+    return sum(1 for line in out.splitlines() if line.startswith('Station '))
 
 
 async def _active() -> bool:
@@ -64,7 +66,7 @@ async def status() -> dict:
         'ssid': config['ssid'],
         'password': config['password'],
         'address': '10.42.0.1' if on else None,
-        'clients': _clients() if on else 0,
+        'clients': await cache.cached('hotspot-clients', 8, _clients) if on else 0,
     }
 
 
