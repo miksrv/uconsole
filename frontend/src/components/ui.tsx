@@ -1,4 +1,5 @@
 import React, { type ButtonHTMLAttributes, createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { Tone } from '../lib/format'
 import { useDismiss } from '../lib/useDismiss'
@@ -706,8 +707,11 @@ export const FeedbackProvider = ({ children }: { children: ReactNode }) => {
             }
             setNotices((list) => {
                 const kept = list.filter((n) => !options.key || n.key !== options.key)
-                // the oldest gives way: the corner never fills the screen
-                const shown = [...kept.slice(-(MAX_NOTICES - 1)), { ...options, id }]
+                // the oldest gives way: the corner never fills the screen. An alert that stays until closed goes last
+                while (kept.length >= MAX_NOTICES) {
+                    kept.splice(Math.max(0, kept.findIndex((n) => !n.sticky)), 1)
+                }
+                const shown = [...kept, { ...options, id }]
                 for (const gone of list) {
                     if (!shown.includes(gone) && closers.current.has(gone.id)) {
                         closers.current.get(gone.id)?.()
@@ -749,12 +753,25 @@ export const FeedbackProvider = ({ children }: { children: ReactNode }) => {
         dialog.current?.close()
         setQuestion(undefined)
     }
+    // an open dialog covers everything outside it: the notices go into the top one while it is open
+    const [host, setHost] = useState<Element | null>(null)
+    const showing = notices.length > 0
+    useEffect(() => {
+        if (!showing) {
+            return
+        }
+        const look = () => setHost([...document.querySelectorAll('dialog[open]')].pop() ?? null)
+        look()
+        const observer = new MutationObserver(look)
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
+        return () => observer.disconnect()
+    }, [showing])
     const value = React.useMemo(() => ({ notify, toast: showToast, confirm }), [notify, showToast, confirm])
 
     return (
         <FeedbackContext.Provider value={value}>
             {children}
-            {notices.length > 0 && (
+            {showing && createPortal(
                 <div
                     className='notices'
                     aria-live='polite'
@@ -810,7 +827,8 @@ export const FeedbackProvider = ({ children }: { children: ReactNode }) => {
                             </button>
                         </div>
                     ))}
-                </div>
+                </div>,
+                host?.isConnected ? host : document.body
             )}
             {question && (
                 <dialog

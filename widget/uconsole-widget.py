@@ -332,7 +332,7 @@ class Widget(Gtk.Window):
                 with urllib.request.urlopen(f'{HUB}/api/journal/news{query}', timeout=NEWS_WAIT + 20) as response:
                     news = json.load(response)
                 events, after, passing = news['events'], news['last'], news.get('passingLast')
-            except (urllib.error.URLError, OSError, ValueError, KeyError):
+            except Exception:          # also an answer cut short: this thread must not end
                 time.sleep(10)     # the hub restarts (a deploy) or is not up yet
                 continue
             played: set[str] = set()   # several messages at once ring once, as in the browser
@@ -573,7 +573,7 @@ class Widget(Gtk.Window):
             pill.set_tooltip_text(problem)
 
         busy = service['id'] in self.busy or state in ('starting', 'stopping')
-        action = 'start' if state == 'stopped' else 'stop'
+        action = 'start' if state in ('stopped', 'failed') else 'stop'
         control = button('…' if busy else action.capitalize(),
                          lambda: self.control(service['id'], action),
                          tip=f'SDR dongle is used by {blocked}' if blocked else f"{action.capitalize()} {service['name']}")

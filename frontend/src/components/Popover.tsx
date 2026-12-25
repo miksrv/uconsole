@@ -42,6 +42,23 @@ export const Popover: React.FC<{
             window.removeEventListener('scroll', put, true)
         }
     }, [anchor, align])
+    // from the keyboard: into the box, and back to its button when it closes
+    const placed = place.visibility === undefined
+    useLayoutEffect(() => {
+        const element = box.current
+        if (!placed || !element) {
+            return
+        }
+        const from = document.activeElement
+        if (from instanceof HTMLElement && anchor.contains(from)) {
+            element.querySelector<HTMLElement>('button, input, select, a[href]')?.focus({ preventScroll: true })
+        }
+        return () => {
+            if (from instanceof HTMLElement && element.contains(document.activeElement)) {
+                from.focus({ preventScroll: true })
+            }
+        }
+    }, [placed, anchor])
     useDismiss(true, () => [box.current, anchor], onClose)
     // on the page body: a box inside a faded or clipped parent (a chat bubble) would take its look
     return createPortal(

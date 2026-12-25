@@ -5,7 +5,7 @@ import { Layout } from './components/Layout'
 import { Login } from './components/Login'
 import { lazyPage, PageGuard } from './components/PageGuard'
 import { FeedbackProvider, Loading } from './components/ui'
-import { api } from './lib/api'
+import { api, UnauthorizedError } from './lib/api'
 import { HubProvider } from './lib/hub'
 import { usePage, useSectionVisit } from './lib/route'
 import { applyTheme, watchSystemTheme } from './lib/theme'
@@ -41,6 +41,8 @@ const Pages: React.FC = () => {
     return (
         <Layout page={page}>
             <HubNotifications page={page} />
+            {/* around the windows too: an error in one must not blank the app */}
+            <PageGuard key={`windows:${visit}`}>
             <NodeWindowProvider key={visit}>
             <AircraftWindowProvider>
             <SensorWindowProvider>
@@ -72,6 +74,7 @@ const Pages: React.FC = () => {
             </SensorWindowProvider>
             </AircraftWindowProvider>
             </NodeWindowProvider>
+            </PageGuard>
         </Layout>
     )
 }
@@ -86,7 +89,14 @@ export const App: React.FC = () => {
                 setLocal(me.local)
                 setAuthed(true)
             })
-            .catch(() => setAuthed(false))
+            .catch((e: unknown) => {
+                if (e instanceof UnauthorizedError) {
+                    setAuthed(false)
+                } else {
+                    // no answer (the hub is starting, a slow link) says nothing about the password
+                    window.setTimeout(check, 3000)
+                }
+            })
     }, [])
 
     useEffect(() => {

@@ -20,7 +20,7 @@ export const HubNotifications = ({ page }: { page: Page }) => {
     // a new incoming message: a chime, and a notification unless the chats are open. A muted chat is
     // quiet, except for a reply to us or our name in it. The chat open with its end in view is quiet too.
     const lastMessage = useRef<number | null>(null)
-    const message = hub.mesh?.last
+    const message = hub.mesh?.attention
     useEffect(() => {
         if (!hub.mesh) {
             return
@@ -42,7 +42,7 @@ export const HubNotifications = ({ page }: { page: Page }) => {
                 key: 'mesh',
                 tone: 'info',
                 icon: 'mesh',
-                title: `${message.fromName ?? message.fromShort ?? message.from ?? 'Mesh'}${message.mention ? (message.replyId ? ' replied to you' : ' mentioned you') : ''}`,
+                title: `${message.fromName ?? message.fromShort ?? message.from ?? 'Mesh'}${message.mention ? (message.replyToMe ? ' replied to you' : ' mentioned you') : ''}`,
                 text: message.text,
                 // a direct chat opens by its node, a channel by its own id (`ch:0`)
                 action: {

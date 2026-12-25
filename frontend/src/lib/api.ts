@@ -515,6 +515,8 @@ export interface MeshMessage {
     replyId: number | null
     /** an incoming channel message that answers one of ours or names this node */
     mention?: boolean
+    /** it answers a message of ours */
+    replyToMe?: boolean
     /** in `MeshStatus.last` only: the chat is muted */
     muted?: boolean
     reactions?: MeshReaction[]
@@ -580,6 +582,8 @@ export interface MeshStatus {
     /** every unread message, muted chats included */
     unreadAll?: number
     last: MeshMessage | null
+    /** the newest message worth a notification: not of a muted chat, unless it answers or names this node */
+    attention?: MeshMessage | null
     /** what was asked of a node in the last minutes (Ask position / telemetry / node info) and how it ended */
     requests?: MeshRequest[]
 }
@@ -930,6 +934,8 @@ export interface HazardNear {
     text: string
     time: number | null
     until: number | null
+    /** a weather alert: when it was first told, so the same one coming again later is another */
+    since?: number
     link: string
 }
 
@@ -1190,8 +1196,10 @@ export interface PlaceProps {
     color: string
     /** of a point: a name of map/placeIcons.tsx, empty for none */
     icon: string
+    /** of a point: null while it is not known, empty when there is none */
+    address: string | null
     /** what the hub computed for a route; null for a drawn one */
-    route: { profile: RouteProfile; time_s: number; ascend_m: number } | null
+    route: { profile: RouteProfile; time_s: number; ascend_m: number; from?: [number, number]; to?: [number, number] } | null
     created: number
     updated: number
 }
@@ -1208,6 +1216,22 @@ export interface Place {
 export interface PlaceCollection {
     type: 'FeatureCollection'
     features: Place[]
+}
+
+/** An address or a name of the map (hub/search.py). */
+export interface FoundPlace {
+    kind: 'house' | 'street' | 'city' | 'place' | 'water'
+    /** what kind of place: supermarket, peak, station */
+    sub: string
+    name: string
+    /** its city; from the internet also the state or the country */
+    detail: string
+    lon: number
+    lat: number
+    /** west, south, east, north of a street or a city */
+    box: [number, number, number, number] | null
+    /** the map does not have the house: about where it stands */
+    approx: boolean
 }
 
 export type RouteProfile = 'foot' | 'bike' | 'car'
@@ -2033,6 +2057,13 @@ export const api = {
         /** A GPX, KML or GeoJSON file: points, routes and areas go to the map, tracks to the tracks. */
         importFile: (file: File) =>
             request<ImportResult>('/api/geo/import', { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } })
+    },
+    search: {
+        /** what the stored maps have; `more`: the internet may know better, ask `online` */
+        stored: (q: string, [lon, lat]: [number, number]) =>
+            request<{ results: FoundPlace[]; more: boolean }>(`/api/search?${queryOf({ q, lon: lon.toFixed(4), lat: lat.toFixed(4) })}`),
+        online: (q: string, [lon, lat]: [number, number]) =>
+            request<{ results: FoundPlace[] }>(`/api/search/online?${queryOf({ q, lon: lon.toFixed(4), lat: lat.toFixed(4) })}`)
     },
     heard: {
         heat: (bbox: [number, number, number, number], zoom: number, kinds: HeatKind[]) =>

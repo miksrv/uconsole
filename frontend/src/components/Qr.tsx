@@ -34,6 +34,6 @@ export const Qr: React.FC<{ text: string; label: string; size?: number }> = ({ t
 
 /** WIFI: payload understood by iOS and Android cameras. */
 export const wifiQr = (ssid: string, password: string) => {
-    const escape = (s: string) => s.replace(/([\;,:"])/g, '\\$1')
+    const escape = (s: string) => s.replace(/([\\;,:"])/g, '\\$1')
     return `WIFI:T:WPA;S:${escape(ssid)};P:${escape(password)};;`
 }

@@ -21,9 +21,11 @@ const isChunkError = (e: unknown) =>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const lazyPage = <T extends React.ComponentType<any>>(load: () => Promise<{ default: T }>) =>
     React.lazy(() =>
-        load().catch((e: unknown) => {
+        load().catch(async (e: unknown) => {
             const last = Number(sessionStorage.getItem(RELOADED_KEY) ?? 0)
-            if (isChunkError(e) && Date.now() - last > 60_000) {
+            // with the hub away a reload would only end in the browser's own error page
+            const answers = () => fetch('/api/me', { cache: 'no-store' }).then(() => true, () => false)
+            if (isChunkError(e) && Date.now() - last > 60_000 && (await answers())) {
                 sessionStorage.setItem(RELOADED_KEY, String(Date.now()))
                 window.location.reload()
                 return new Promise<{ default: T }>(() => undefined) // the reload takes over
@@ -68,7 +70,7 @@ export class PageGuard extends React.Component<{ children: React.ReactNode }, St
                         </Button>
                     }
                 >
-                    {chunk ? 'The hub was probably updated while this window was open. Reload to get the new version.' : error.message}
+                    {chunk ? 'The hub does not answer, or it was updated while this window was open. Reload when it is back.' : error.message}
                 </Notice>
             </div>
         )

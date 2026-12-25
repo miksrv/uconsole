@@ -72,7 +72,11 @@ export const usePaged = <T>(
             .current(0, Math.max(page, now.rows.length))
             .then((answer) => {
                 if (keyRef.current === key && stateRef.current?.key === key) {
-                    setState({ key, rows: answer.rows, total: answer.total })
+                    // the hub gives a few hundred rows at most: what was loaded below them stays
+                    const asked = new Set(answer.rows.map(rowKeyRef.current))
+                    const capped = answer.rows.length < Math.min(now.rows.length, answer.total)
+                    const tail = capped ? stateRef.current.rows.slice(answer.rows.length).filter((r) => !asked.has(rowKeyRef.current(r))) : []
+                    setState({ key, rows: [...answer.rows, ...tail], total: answer.total })
                     setError(undefined)
                 }
             })

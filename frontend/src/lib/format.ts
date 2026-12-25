@@ -2,7 +2,7 @@ export const formatBytes = (bytes: number): string => {
     const units = ['B', 'KB', 'MB', 'GB', 'TB']
     let value = bytes
     let unit = 0
-    while (value >= 1024 && unit < units.length - 1) {
+    while (value >= 1023.5 && unit < units.length - 1) {
         value /= 1024
         unit++
     }
@@ -123,7 +123,7 @@ export const messageTime = (unixSeconds: number): string => {
 }
 
 /** Metres up to a kilometre, then kilometres: "350 m", "1.5 km". */
-export const formatMeters = (m: number): string => (m < 1000 ? `${Math.round(m)} m` : formatKm(m / 1000))
+export const formatMeters = (m: number): string => (m < 999.5 ? `${Math.round(m)} m` : formatKm(m / 1000))
 
 /** Kilometres: "7.4 km", "112 km". */
 export const formatKm = (km: number): string => `${km >= 10 ? km.toFixed(0) : km.toFixed(1)} km`
@@ -151,7 +151,7 @@ export const batteryEstimate = (
 ): string => {
     const about = long ? 'about ' : ''
     if (b.status === 'Discharging') {
-        return b.hoursLeft !== null ? `${about}${formatDuration(b.hoursLeft * 3600)} left` : long ? 'estimating…' : 'on battery'
+        return b.hoursLeft !== null ? `${about}${formatDuration(Math.max(60, b.hoursLeft * 3600))} left` : long ? 'estimating…' : 'on battery'
     }
     if (b.status === 'Charging') {
         return b.hoursToFull ? `full in ${about}${formatDuration(b.hoursToFull * 3600)}` : 'charging'

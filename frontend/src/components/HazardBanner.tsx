@@ -14,6 +14,9 @@ interface Prefs {
     dismissed: string[]
 }
 
+/** What a closed banner is remembered by: one that got worse, or came again, is shown again. */
+const mark = (item: HazardNear) => [item.id, item.level, item.since].filter(Boolean).join(':')
+
 const TONE = { alert: 'error', warning: 'warn', notice: 'info' } as const
 
 /** The line under a hazard's title, with its time: how long ago an earthquake was, until when the rest lasts. */
@@ -42,7 +45,7 @@ export const HazardBanner: React.FC = () => {
     const hub = useHub()
     const [prefs, update] = usePrefs<Prefs>(PREFS_KEY, { dismissed: [] })
     // only what calls for action now: advisories and statements (`notice`) are in the Alerts card
-    const near = (hub.hazards?.near ?? []).filter((item) => item.level !== 'notice' && !prefs.dismissed.includes(item.id))
+    const near = (hub.hazards?.near ?? []).filter((item) => item.level !== 'notice' && !prefs.dismissed.includes(mark(item)))
     if (!near.length) {
         return null
     }
@@ -64,7 +67,7 @@ export const HazardBanner: React.FC = () => {
                         </Button>
                     }
                     // the list of closed ones stays short: old ids fall out
-                    onClose={() => update({ dismissed: [...prefs.dismissed.slice(-40), item.id] })}
+                    onClose={() => update({ dismissed: [...prefs.dismissed.slice(-40), mark(item)] })}
                 >
                     {hazardText(item)}
                 </Notice>

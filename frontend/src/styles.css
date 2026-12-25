@@ -494,6 +494,14 @@ strong {
     justify-content: center;
     padding: 6px 0;
 }
+@media (max-height: 760px) and (min-width: 901px) {
+    .app.collapsed .nav a {
+        padding: 3px 0;
+    }
+    .app.collapsed .nav .section {
+        padding: 2px 0;
+    }
+}
 
 .topbar,
 .scrim {
@@ -2921,6 +2929,81 @@ div.heard-rows.dim {
 .map-window-head .badge {
     margin-right: auto;
 }
+/* the search: a bar where the windows are, its answers under it */
+.map-search {
+    top: 58px;
+    right: 12px;
+    z-index: 4;
+    width: 420px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 110px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.map-search-field {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px 5px 12px;
+}
+.map-search:focus-within {
+    border-color: var(--ink);
+}
+.map-search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    outline: none;
+}
+.place-address {
+    overflow-wrap: anywhere;
+}
+.map-search > .rows {
+    border-top: 1px solid var(--border);
+}
+.map-search-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    height: auto;
+    padding: 7px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font-size: 12.5px;
+    text-align: left;
+}
+.map-search-row:last-child {
+    border-bottom: 0;
+}
+.map-search-row[aria-selected='true'] {
+    background: var(--surface-3);
+}
+.map-search-row .grow {
+    min-width: 0;
+}
+.map-search-row .grow > span {
+    display: block;
+}
+.map-search-icon {
+    flex: none;
+    display: inline-flex;
+    color: var(--text-dim);
+}
+.map-search-none {
+    padding: 12px;
+    font-size: 12.5px;
+}
 .tracks-actions {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -3226,12 +3309,16 @@ div.heard-rows.dim {
         z-index: 40;
         width: min(300px, 84vw) !important;
         transform: translateX(-102%);
-        transition: transform 0.2s ease;
+        visibility: hidden; /* closed: no focus in it */
+        transition:
+            transform 0.2s ease,
+            visibility 0.2s;
         box-shadow: var(--shadow-drawer);
         padding-top: max(14px, env(safe-area-inset-top));
     }
     .app.drawer-open .sidebar {
         transform: none;
+        visibility: visible;
     }
     .app.collapsed .sidebar .label {
         display: inline;
@@ -3309,6 +3396,14 @@ div.heard-rows.dim {
     input[type='search'],
     button.check-menu-btn {
         font-size: 14px;
+    }
+    /* a search never gets narrower than a word: the filters beside it go to the next line */
+    .card-band > input.grow {
+        flex-basis: 170px;
+    }
+    /* tabs next to a title that has no room for both: under it, not over it */
+    .card-head:has(.card-aside > .tabs) {
+        flex-wrap: wrap;
     }
     .form-grid > * {
         flex-basis: 100%;
@@ -3402,6 +3497,13 @@ div.heard-rows.dim {
         max-height: 62%;
         border-radius: var(--radius) var(--radius) 0 0;
         border-width: 1px 0 0;
+    }
+    /* at the top, not a sheet: the keyboard takes the lower half */
+    .map-search {
+        top: 54px;
+        left: 12px;
+        width: auto;
+        max-height: 50%;
     }
     /* a phone keeps its screen for the content: no page description under the title, on every page */
     .page-head .sub {
@@ -5484,8 +5586,60 @@ dialog.modal:has(.sdr-identify) {
     .sdr-freq input {
         font-size: 20px;
     }
+    /* every button in view: in one line the last ones (IQ, Decode) were cut off by the edge */
     .sdr-actions {
         margin-left: 0;
+        width: 100%;
+        flex-wrap: wrap;
+    }
+    .sdr-actions > .btn:not(.icon-only) {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+    .sdr-actions > .sdr-volume {
+        flex: 1 1 110px;
+    }
+    .sdr-volume input {
+        flex: 1;
+        width: 0;
+    }
+    /* the level in one line with its bar: the height goes to the waterfall */
+    .sdr-bar > .sdr-meter {
+        flex: 1 1 100%;
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        max-width: none;
+    }
+    .sdr-meter > .sdr-meter-bar {
+        flex: 1;
+        width: auto;
+    }
+    /* the decoder's strip: what it does under its name, the figures of a transmission under the sensor's */
+    .sdr-decode-head {
+        flex-wrap: wrap;
+        gap: 2px 10px;
+    }
+    .sdr-decode-head > span.dim {
+        order: 1;
+        flex: 1 1 100%;
+    }
+    .sdr-decode-rows {
+        max-height: 150px;
+    }
+    .sdr-decode-row {
+        flex-wrap: wrap;
+        gap: 2px 10px;
+        padding: 6px 12px;
+    }
+    .sdr-decode-row > .ellipsis:not(.sdr-decode-values) {
+        flex: 1 1 0;
+    }
+    .sdr-decode-row > .sdr-decode-values {
+        order: 1;
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        gap: 0 12px;
     }
 }
 /* the way to the sound while it is off: floats in the middle of the scope */

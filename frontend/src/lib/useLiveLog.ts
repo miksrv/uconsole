@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 /** The page keeps this many rows: a busy sky sends hundreds of messages a second. */
 const CAP = 20000
+/** New rows asked for at once. */
+const NEWS_MAX = 1000
 /** Rows drawn above and below the visible ones. */
 const OVERSCAN = 15
 
@@ -73,8 +75,9 @@ export const useLiveLog = <T extends { id: number }>(
                     setEnded(answer.length < page)
                 }
             })
-            .catch(() => undefined)
-            .finally(() => setLoading(false))
+            .then(() => setLoading(false))
+            // the end is still in view: without a pause the next try would follow at once
+            .catch(() => window.setTimeout(() => setLoading(false), 3000))
     }, [needMore, oldest]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // what is new, on top
@@ -92,8 +95,15 @@ export const useLiveLog = <T extends { id: number }>(
                 return
             }
             const after = newestRef.current
-            const fresh = await loadRef.current({ after, limit: 1000 }).catch(() => undefined)
+            const fresh = await loadRef.current({ after, limit: NEWS_MAX }).catch(() => undefined)
             if (!fresh?.length || mine !== generation.current || after !== newestRef.current) {
+                return
+            }
+            if (fresh.length >= NEWS_MAX) {
+                // more came than one answer holds: what lies between is loaded by scrolling, as on a new start
+                scroller.current?.scrollTo({ top: 0 })
+                setRows(fresh)
+                setEnded(false)
                 return
             }
             if ((scroller.current?.scrollTop ?? 0) > 0) {
