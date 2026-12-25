@@ -1,124 +1,158 @@
-# uConsole Survival OS
+<a id="top"></a>
 
-An autonomous field computer on a ClockworkPi uConsole: not a set of programs but one operating environment for emergencies, autonomous travel and field research.
+<div align="center">
 
-> Your computer should remain useful when the network disappears.
+<img src="frontend/public/icon.svg" alt="" width="88">
 
-The uConsole keeps most of its functions without internet, mobile coverage or cloud services. The base stays a full Raspberry Pi OS (Linux); the project is a software layer on top with its own interface and services (the hub, the desktop widget, systemd units).
+# uConsole Hub
 
-## Directions
+**Your computer should remain useful when the network disappears.**
 
-| Direction | What it covers | Today | Missing |
-|---|---|---|---|
-| **SURVIVE** | information, safety, resources, instructions | local AI chat | offline library (Kiwix: Wikipedia, WikiMed, iFixit), field guides, checklists, encrypted vault |
-| **NAVIGATE** | maps, GPS, routes, orientation | vector and raster maps stored for offline use (topo, satellite, added sources), relief (hillshade, contours, heights), live GPS and a GPS page (sky, signals), tracks, points / routes / areas, distance, azimuth and area, GPX / KML / GeoJSON import and export | navigation to a point, editing saved shapes, magnetic declination, route profile |
-| **COMMUNICATE** | radio, LoRa, local network, messages | Meshtastic client and mesh monitor, hotspot, SDR receiver in the browser | file drop over the hotspot |
-| **MONITOR** | weather, environment, batteries, sensors | NOAA weather radio alerts, weather alerts / earthquakes / wildfires from the internet, ADS-B, 433 MHz sensors (rtl_433), battery and system charts, event journal | Radiacode dose rate, weather offline (barometer, forecasts over radio) |
-| **OPERATE** | the system itself, hardware, power | services, power saver, screen, console, settings, health check, Meshtastic settings backup | profiles (field / home), GPS time sync, full backup |
+Maps, routes, mesh messages, aircraft, weather radio and a software radio<br>
+on a [ClockworkPi uConsole](https://www.clockworkpi.com/uconsole), in one web interface that works offline.
 
-## Goals
+[What it does](#what-it-does) · [Hardware](#hardware) · [Install](#install) · [Docs](#documentation) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/miksrv/uconsole/issues/new?template=1-bug.yml)
 
-1. **Field / emergency computer.** Works fully offline: comms (Meshtastic LoRa), receivers (SDR, ADS-B), GPS, radiation meter, offline knowledge and maps, local LLM.
-2. **Networked helper at home or work.** The uConsole stays on the LAN; every tool is used from a browser on the MacBook or a phone.
-3. **Fast and lean.** Services are switched on from a web control panel when needed. What runs keeps running: after a reboot the hub starts again what was running before.
-4. **Never miss a message.** Meshtastic runs all the time and every message is stored on the device, whether or not a browser is open.
+[![Release](https://img.shields.io/github/v/release/miksrv/uconsole)](https://github.com/miksrv/uconsole/releases)
+[![UI Checks](https://github.com/miksrv/uconsole/actions/workflows/ui-checks.yml/badge.svg)](https://github.com/miksrv/uconsole/actions/workflows/ui-checks.yml)
+[![API Checks](https://github.com/miksrv/uconsole/actions/workflows/api-checks.yml/badge.svg)](https://github.com/miksrv/uconsole/actions/workflows/api-checks.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+<img src="docs/images/map.webp" alt="The map with a bicycle route along the San Francisco waterfront" width="900">
+
+</div>
+
+The hub turns the uConsole into a field computer. It runs on the device itself, starts with it and answers on its own screen, on a laptop or on a phone over the built-in hotspot. No cloud, no account, no subscription.
+
+- **Works offline.** Maps, search, routes, chats and history are stored on the device.
+- **One place for every radio.** LoRa, GPS and the SDR dongle, switched on when you need them.
+- **Yours only.** Nothing is sent anywhere to make it work. Each online lookup is [listed below](#what-goes-online).
+
+## What it does
+
+### Find the way without internet
+
+Download a region once: vector maps, relief, roads and addresses. Then search for a street, build a route on foot, by bike or by car, and follow it by GPS. If no road leads to the place, the route goes to the nearest one and shows the rest as a dashed line. Record tracks, save points, import and export GPX, KML and GeoJSON.
+
+### Talk when there is no signal
+
+<img src="docs/images/mesh-chat.webp" alt="A chat in a private Meshtastic channel" width="900">
+
+A full [Meshtastic](https://meshtastic.org) client. Channels and direct messages, replies, reactions and delivery states. Every message is kept on the device, whether a browser is open or not.
+
+<img src="docs/images/mesh-map.webp" alt="The map of mesh nodes and the links between them" width="900">
+
+See who hears whom, how far and how well: a live map and a graph of the mesh, worked out from every packet the node receives.
+
+### See what flies above
+
+<img src="docs/images/adsb.webp" alt="Aircraft around San Francisco Bay with their trails" width="900">
+
+Aircraft straight from their transponders: position, height, speed and trail, with the type and the owner from an offline database. History, records and the range of your antenna.
+
+<img src="docs/images/sondes.webp" alt="The flight of a weather balloon with its landing forecast" width="900">
+
+Weather balloons too: the hub finds a radiosonde by its signal, draws the flight with temperature, humidity and wind, and works out where it will land.
+
+### Listen to the radio
+
+<img src="docs/images/sdr.webp" alt="The receiver with a spectrum and a waterfall" width="900">
+
+A software receiver in the browser, 24 MHz to 1.7 GHz: waterfall, FM, AM and SSB, bookmarks, a scanner, and recordings of sound or raw signal.
+
+### Know what is around
+
+<img src="docs/images/sensors.webp" alt="The list of wireless sensors heard nearby" width="900">
+
+Weather stations, thermometers, door alarms and tire sensors nearby, decoded and logged with the places they were heard.
+
+NOAA Weather Radio is decoded on the device: an emergency alert sounds a siren even with no internet. When there is internet, weather alerts, earthquakes and wildfires appear on the map.
+
+### Keep an eye on the device
+
+<img src="docs/images/overview.webp" alt="The overview: battery, services, health, GPS" width="900">
+
+Battery and time left, a health check of the hardware, services, power saver, hotspot, an event journal, a terminal and a small AI chat that runs locally. A widget on the uConsole's desktop shows the main things without opening anything.
+
+### On a phone as well
+
+<div align="center">
+<img src="docs/images/phone-overview.webp" alt="The overview on a phone" width="270">
+<img src="docs/images/phone-map.webp" alt="The map on a phone" width="270">
+<img src="docs/images/phone-mesh.webp" alt="A mesh chat on a phone" width="270">
+</div>
+
+<sub>The pictures show the real interface with invented data: the people, nodes, sensors and flights do not exist.</sub>
 
 ## Hardware
 
-| Part | Details |
+| Part | Used |
 |---|---|
-| Compute | Raspberry Pi CM4 Rev 1.1, 4 cores, 8 GB RAM, 128 GB SD |
-| OS | Debian 12 (bookworm), Raspberry Pi desktop on labwc (Wayland) |
-| Kernel | ak-rex build `6.12.94-v8-16k+`, **on hold** (7.3.1 skipped on purpose) |
-| Extension board | HackerGadgets RTL-SDR/LoRa: RTL2838 SDR (USB), SX1262 LoRa (`spidev1.0`), GPS (`/dev/ttyS0`), RTC |
-| Bluetooth | Built-in |
-| External | Radiacode 102 (BLE + USB) |
+| Computer | ClockworkPi uConsole with a Raspberry Pi CM4 (8 GB RAM, 128 GB card) |
+| Radios | [HackerGadgets](https://hackergadgets.com) extension board: RTL-SDR, LoRa (SX1262), GPS, clock |
+| System | Raspberry Pi OS Bookworm with its desktop |
 
-## Architecture
+This is the one set it is built and tested on. Other uConsole builds may need changes in `deploy/`. The dongle does one job at a time: aircraft, sensors, balloons, weather radio or the receiver.
 
-```
-Browser (Mac / phone)
-        │  http://clockworkpi.local
-        ▼
-┌───────────────────── uConsole ─────────────────────┐
-│  Hub (always on, small)                            │
-│   • overview: battery, CPU, temp, disk, network,   │
-│     charts of the last 15 min to 24 h              │
-│   • start / stop services, links to their UIs      │
-│   • Meshtastic history and chat                    │
-│   • NOAA alerts, offline map, tracks, AI chat      │
-│   • power, hotspot, screen                         │
-│   • web console (shell in the browser)             │
-│                                                    │
-│  Restored at boot: what ran before (Meshtastic...) │
-│  On demand:        NOAA watcher, SDR receiver,     │
-│                    Sensors, readsb + ADS-B logger, │
-│                    Ollama, web console             │
-└────────────────────────────────────────────────────┘
+## Install
+
+On your computer you need Node.js 22 or newer, `rsync`, and SSH access to the uConsole with passwordless `sudo`.
+
+```bash
+git clone https://github.com/miksrv/uconsole.git
+cd uconsole
+HOST=<user>@<uconsole address> deploy/deploy.sh
 ```
 
-Key rules:
+The script builds the interface, copies everything to `/opt/uconsole-hub` and installs what is missing. It prints the hub password once: save it. After the first install reboot the uConsole and open `http://<its hostname>.local`.
 
-- The hub controls only a whitelist of systemd units (polkit rule, no blanket sudo).
-- The RTL-SDR dongle has one owner at a time. Once NOAA is started, ADS-B, Sensors, the SDR receiver and desktop SDR apps (SDR++, SDRangel via `uconsole-sdr-run`) pause it, and it resumes after.
-- Services the hub manages are `disabled` in systemd: the hub remembers every Start and Stop and, once per boot, starts what was running (Meshtastic on a new card). The web console and the SDR receiver never start at boot.
-- The hub needs a login: it can switch radios on and off.
-- The hub is always running and listens on every interface: it answers as soon as the device joins a Wi-Fi network or its hotspot is turned on. Nothing has to be started for web access.
-- The web console is a shell as the desktop user: on demand, off after a reboot, and it always asks for the hub password (also on the device itself).
+The same command updates it later. Starting from a blank card: [docs/SETUP.md](docs/SETUP.md). The aircraft decoder (readsb) and the local AI (Ollama) are installed separately.
 
-## Roadmap
+> [!NOTE]
+> The installer changes system settings: it adds packages, systemd units, a boot overlay for LoRa and a hotspot profile. Read [`deploy/install.sh`](deploy/install.sh) first if the device is not dedicated to this.
 
-1. ✅ **Foundation**: hub (dashboard, service control, login), deploy script, lean boot (9.5 s), GPS handed to gpsd.
-2. ✅ **ADS-B**: own section in the hub (`#/adsb`), replaced tar1090 (2026-12-14). readsb decodes on demand; the hub logs every aircraft, its passes and tracks, every Mode S message (decoded by the hub), range per direction and altitude. Live map with trails, airports and frequencies, history, message log, stats, receiver settings. Offline aircraft and airport databases; photo and route lookups while online.
-3. ✅ **Meshtastic**: the hub is a full client and monitor of the node (`#/mesh`). Chats (channels and direct messages, replies, emoji reactions, creating / sharing / deleting channels), a table of nodes with what each one reports, a map and a graph of who hears whom (worked out of every packet while the uConsole listens, kept 90 days), activity (range records, kinds of packets, the packet log) and the settings of the node. The :443 web client and MUI are retired (2026-12-14). Live position: the node can share the hub's position as it changes (a switch, off by default).
-   ✅ **Desktop widget**: conky-like card with hub address, services and Meshtastic messages.
-4. ✅ **Field kit**: Wi-Fi hotspot (manual, hub + widget, QR code), battery estimate, power saver, clean shutdown at low battery, shutdown/reboot.
-5. ✅ **Maps**: online map while there is internet, offline vector maps (region download in the hub), live GPS, station, Meshtastic nodes and aircraft on the map, track recording with GPX export (hub + widget).
-6. ✅ **Radio**: NOAA Weather Radio SAME alerts (hub banner, widget, desktop notification with a siren), the hub's own SDR receiver (waterfall, NFM / AM / SSB / WFM audio in the browser, bookmarks, scanner, recordings; it replaced OpenWebRX+). What it still lacks is in `TODO.md`.
-7. ✅ **Local AI chat**: Ollama behind the hub, streaming, history in the browser.
-   ✅ **UI**: sidebar layout, light and dark themes, phone layout, resource charts, web console; desktop widget in the same look.
-   ✅ **Journal**: one feed of what happened (messages, alerts, aircraft emergencies, power, GPS, services, power loss), with "since you last looked".
-   ✅ **Sensors**: 433 MHz sensors through `rtl_433` (weather stations, tire pressure, remotes), each with its readings, log and the places it was heard.
-   ✅ **Hazards**: weather alerts, earthquakes and wildfires of the state from the internet, on the map; what is near is told.
-   ✅ **Health and GPS**: a checklist of the hardware on the Overview (power supply, SD card, clock, LoRa, dongle, GPS), a GPS page with the sky plot.
-8. **Radiacode 102**: BLE reader, dose-rate log and chart, alerts.
-9. **Offline kit**: Kiwix (Wikipedia, WikiMed, iFixit), docs, GPS time sync, encrypted vault.
-10. **Other Bluetooth devices**.
+## What goes online
 
-## Maps
+Everything above works without internet, apart from the first download of maps and databases. When there is a connection, the hub also uses it for:
 
-- Offline base map as [Protomaps](https://protomaps.com/) vector tiles: one `.pmtiles` file per region, cut from the planet build with `pmtiles extract --bbox`, plus local fonts and sprites. Rendered in the browser with MapLibre GL, so the device only serves files.
-- With internet and no stored region the map shows the whole world from the same planet build: the hub fetches the needed pieces (the build has no CORS headers for browsers). A stored region works anywhere.
-- "Download region" in the hub: current view, a radius around your position, or a world overview; pick the detail, check the size, download in the background. 50 km around a point at zoom 14 is about 60 MB.
-- Raster maps (USGS Topo and Satellite, OpenTopoMap, OpenStreetMap, any added XYZ source) go through the hub's tile cache: what was looked at once works offline. Areas of USGS maps and added sources can be stored ahead of time: draw the area on the map, pick the detail, see the size.
-- Do not bulk-download raster tiles from tile.openstreetmap.org or OpenTopoMap: their usage policies forbid it. The hub caches them while browsing only.
+| What | Sent | How to avoid it |
+|---|---|---|
+| Address search the stored map could not answer | the text typed, the map's centre to a degree | stay offline |
+| The address of a saved point | the point's coordinates | stay offline |
+| Weather alerts, earthquakes, wildfires | the name of the state | Settings |
+| Aircraft routes and photos | the callsign or the aircraft's number | ADS-B > Settings |
+| Map tiles that are not stored yet | which tiles | download the region first |
 
-## ADS-B
+Your GPS position is never sent. The hub asks for a password from every device but the uConsole itself, over plain HTTP: keep it on a network you trust.
 
-- readsb decodes 1090 MHz and writes `aircraft.json`; its Beast output (127.0.0.1:30005) goes to the hub's logger (`uconsole-adsb`), which decodes every message itself (`hub/modes.py`) for the message log.
-- Kept on the SD card: aircraft, passes, tracks (thinned: a point every 30 s or on a turn / climb), range per 5° sector and altitude band, hourly counts. Messages stay in RAM for 3 hours.
-- Offline data, downloaded from the Settings tab: aircraft database ([tar1090-db](https://github.com/wiedehopf/tar1090-db), from the Mictronics database: registration, type, owner, military flag), airports, runways and frequencies ([OurAirports](https://ourairports.com/data/), public domain). Countries of ICAO address blocks come from ICAO Annex 10 (in the repo).
-- Online, if allowed in Settings: route of a callsign and airframe facts from [adsbdb](https://www.adsbdb.com/) (asked by the hub, cached), photos from [planespotters.net](https://www.planespotters.net/) or, when it has none, [airport-data.com](https://airport-data.com/) (loaded by the browser, shown with the source and a link).
+## Documentation
 
-## Data credits
-
-Map data: [Protomaps](https://protomaps.com/) basemap builds of [OpenStreetMap](https://www.openstreetmap.org/copyright) data, USGS (Topo, Imagery), [OpenTopoMap](https://opentopomap.org/), Terrain Tiles on AWS (heights). Hazards: National Weather Service, USGS earthquakes, NIFC wildfires; county shapes from the US Census. Aircraft: tar1090-db / Mictronics, OurAirports, adsbdb, planespotters.net, airport-data.com.
-
-## Stack
-
-- Backend: Python (FastAPI). The Meshtastic, Radiacode and BLE (`bleak`) libraries are Python.
-- Frontend: React + TypeScript (Vite), built on the Mac, served as static files by the backend.
-- UI: own components and tokens in `frontend/src/components` and `styles.css` (same look as pocket-factory: JetBrains Mono, hairline cards, light and dark themes). Charts: ECharts. Terminal: xterm.js. Fonts are bundled: the device works offline.
-- Deploy: `rsync` over SSH (`ssh uconsole`), systemd units in this repo.
+- [Goals, architecture, roadmap](docs/PROJECT.md)
+- [Setting up a new SD card](docs/SETUP.md)
+- [Notes on each part](docs/notes): decisions, measurements, traps
+- [Design principles](DESIGN.md)
+- [What is planned](TODO.md)
 
 ## Development
 
-```sh
-deploy/deploy.sh                 # build and install on the device (ssh alias "uconsole")
-deploy/mesh-backup.sh            # save the Meshtastic node settings to backups/ (not in git)
-deploy/mesh-restore.sh <file>    # write them back to the node
-cd frontend && npm run dev       # local UI, API proxied to http://clockworkpi.local
-                                 # (HUB_TARGET=http://10.10.0.180 npm run dev)
+```bash
+cd frontend
+npm ci
+HUB_TARGET=http://<uconsole address> npm run dev    # the interface on this computer, data from the device
 ```
 
-New SD card: [docs/SETUP.md](docs/SETUP.md).
+The backend is Python (FastAPI) in `backend/hub`, the interface is React and TypeScript in `frontend/src`, the desktop widget is in `widget/`. Many modules carry a self-test: `python -m hub.modes`, run from `backend/`. The pictures above are made by [`tools/screenshots`](tools/screenshots/shoot.mjs).
+
+Ideas and fixes are welcome: open an [issue](https://github.com/miksrv/uconsole/issues) first, so we can agree on the way.
+
+## Credits
+
+Built on [Meshtastic](https://meshtastic.org), [readsb](https://github.com/wiedehopf/readsb), [rtl_433](https://github.com/merbanan/rtl_433), [multimon-ng](https://github.com/EliasOenal/multimon-ng), [RS](https://github.com/rs1729/RS) sonde decoders, [BRouter](https://github.com/abrensch/brouter), [MapLibre](https://maplibre.org), [Protomaps](https://protomaps.com), [ECharts](https://echarts.apache.org) and [xterm.js](https://xtermjs.org).
+
+Map data: [Protomaps](https://protomaps.com/) basemap builds of [OpenStreetMap](https://www.openstreetmap.org/copyright) data, USGS (Topo, Imagery), [OpenTopoMap](https://opentopomap.org/), Terrain Tiles on AWS (heights). Addresses: [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.org/) (OpenStreetMap data). Hazards: National Weather Service, USGS earthquakes, NIFC wildfires; county shapes from the US Census. Aircraft: tar1090-db / Mictronics, OurAirports, adsbdb, planespotters.net, airport-data.com. Radiosonde launch sites: [SondeHub](https://sondehub.org) and its contributors, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) (`backend/hub/data/sonde_sites.json`, shortened; see the README next to it).
+
+## License
+
+[MIT](LICENSE) © Misha Topchilo. `backend/hub/data/sonde_sites.json` is shared under CC BY-SA 2.0. The programs and libraries it installs keep their own licenses; the Meshtastic Python library is GPL-3.0.
+
+<p align="right"><a href="#top">Back to top</a></p>
