@@ -20,6 +20,8 @@ CONSOLE_SOCKET = os.environ.get('HUB_CONSOLE_SOCKET', '/run/uconsole-console.soc
 AUDIO_SOCKET = os.environ.get('HUB_AUDIO_SOCKET', '/run/uconsole-audio.sock')
 # Where hub.sdr_daemon listens (the Receiver page) and what it records
 SDR_SOCKET = os.environ.get('HUB_SDR_SOCKET', str(RUN_DIR / 'sdr.sock'))
+# the file the receiver records into now: {name, pid}
+SDR_RECORDING_NOW = RUN_DIR / 'sdr-recording.json'
 SDR_DIR = Path(os.environ.get('HUB_SDR_DIR', STATE_DIR))
 SDR_RECORDINGS = SDR_DIR / 'sdr-recordings'
 

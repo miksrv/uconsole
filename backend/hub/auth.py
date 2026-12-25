@@ -2,7 +2,9 @@
 
 import hashlib
 import hmac
+import re
 import secrets
+import socket
 import time
 
 from fastapi import HTTPException, Request
@@ -31,7 +33,8 @@ def verify_password(password: str) -> bool:
 
 
 def _sign(payload: str) -> str:
-    return hmac.new(config.SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    # with the password's hash: a new password ends every session
+    return hmac.new(f'{config.SECRET}{config.PASSWORD_HASH}'.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
 def make_token() -> str:
@@ -49,14 +52,17 @@ def token_valid(token: str | None) -> bool:
 
 
 LOCAL_PEERS = {'127.0.0.1', '::1', '::ffff:127.0.0.1'}
+LOCAL_NAMES = {'', 'localhost', '127.0.0.1', '[::1]', socket.gethostname()}
 
 
 def is_local(request: HTTPConnection) -> bool:
     """Request made on the uConsole itself (desktop widget, hub window on its screen).
 
-    The hub is not behind a proxy, so the TCP peer is the real client.
+    The hub is not behind a proxy, so the TCP peer is the real client. The name it asked for must be the
+    device's own too: a web site can point its own name at 127.0.0.1 and would pass as local (DNS rebinding).
     """
-    return request.client is not None and request.client.host in LOCAL_PEERS
+    name = re.sub(r':\d+$', '', request.headers.get('host', ''))
+    return request.client is not None and request.client.host in LOCAL_PEERS and name in LOCAL_NAMES
 
 
 def has_session(request: HTTPConnection) -> bool:

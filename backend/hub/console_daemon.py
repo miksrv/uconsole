@@ -62,6 +62,7 @@ class Session:
                 os.chdir(user.pw_dir)
             except OSError:
                 os.chdir('/')
+            signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it, the shell would inherit that
             # argv[0] with a leading dash: a login shell (reads the profile)
             os.execve(shell, ['-' + os.path.basename(shell)], env)
         self.resize(cols, rows)

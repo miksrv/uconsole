@@ -8,7 +8,8 @@ User=uconsole-hub
 Group=uconsole-hub
 EnvironmentFile=/etc/uconsole-hub/hub.env
 WorkingDirectory=/opt/uconsole-hub/backend
-ExecStart=/opt/uconsole-hub/venv/bin/uvicorn hub.main:app --fd 3 --no-access-log
+ExecStart=/opt/uconsole-hub/venv/bin/uvicorn hub.main:app --fd 3 --no-access-log --timeout-graceful-shutdown 5
+# A long request (an AI answer, a wait for a GPS fix) must not hold the stop: the state is saved after it.
 # Port 80 is opened by uconsole-hub.socket and passed in as fd 3
 CapabilityBoundingSet=
 NoNewPrivileges=true
