@@ -110,8 +110,10 @@ export const AdsbMap: React.FC<{ focus?: string }> = ({ focus }) => {
 
     const aircraft = useMemo(() => live.data?.aircraft ?? [], [live.data])
     // the station comes as a new object with every answer: the layers get one that changes only when it moves
-    const stationLat = live.data?.station?.lat
-    const stationLon = live.data?.station?.lon
+    // with ADS-B off nothing is polled: the map still opens where the hub is
+    const place = usePoll(api.location.get, 600000)
+    const stationLat = (live.data?.station ?? place.data?.saved)?.lat
+    const stationLon = (live.data?.station ?? place.data?.saved)?.lon
     const station = useMemo(
         () => (stationLat !== undefined && stationLon !== undefined ? { lat: stationLat, lon: stationLon } : null),
         [stationLat, stationLon]
@@ -548,6 +550,8 @@ export const AdsbMap: React.FC<{ focus?: string }> = ({ focus }) => {
                 />
                 <Button
                     icon='aircraft'
+                    aria-label='List'
+                    title='List'
                     aria-pressed={panel === 'list'}
                     className={panel === 'list' ? 'primary' : ''}
                     onClick={() => togglePanel('list')}
@@ -556,6 +560,8 @@ export const AdsbMap: React.FC<{ focus?: string }> = ({ focus }) => {
                 </Button>
                 <Button
                     icon='layers'
+                    aria-label='Layers'
+                    title='Layers'
                     aria-pressed={panel === 'layers'}
                     className={panel === 'layers' ? 'primary' : ''}
                     onClick={() => togglePanel('layers')}
@@ -791,7 +797,7 @@ export const AdsbMap: React.FC<{ focus?: string }> = ({ focus }) => {
                                         value={prefs.rangeDays}
                                         onChange={(e) => setPrefs({ rangeDays: Number(e.target.value) })}
                                     >
-                                        <option value={1}>Today</option>
+                                        <option value={1}>Today (UTC)</option>
                                         <option value={7}>Last 7 days</option>
                                         <option value={30}>Last 30 days</option>
                                         <option value={0}>Everything heard</option>

@@ -82,7 +82,7 @@ const ConnectionCard: React.FC = () => {
 const AccessCard: React.FC<{ hotspotOn: boolean }> = ({ hotspotOn }) => {
     const s = useSystem()
     const addresses = ipv4Addresses(s?.network.interfaces)
-    const urls = [...addresses.map((a) => `http://${a}`), ...(s ? [`http://${s.hostname}.local`] : [])]
+    const urls = [...addresses.map((a) => `http://${a}`), ...(s && addresses.length ? [`http://${s.hostname}.local`] : [])]
     const main = hotspotOn ? `http://${HOTSPOT_ADDRESS}` : urls[0]
     const toast = useToast()
     return (
@@ -92,7 +92,9 @@ const AccessCard: React.FC<{ hotspotOn: boolean }> = ({ hotspotOn }) => {
             color='blue'
             foot={<span>The hub is always running: it answers as soon as the device is on a network or its hotspot is on.</span>}
         >
-            {main ? (
+            {!s ? (
+                <Empty inline>Loading…</Empty>
+            ) : main ? (
                 <div className='qr-row'>
                     <Qr
                         text={main}

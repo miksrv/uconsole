@@ -190,18 +190,16 @@ export const LocationCard: React.FC = () => {
                 >
                     <Field label='Latitude (degrees)'>
                         <input
-                            inputMode='decimal'
                             placeholder='37.12345'
                             value={lat}
-                            onChange={(e) => setLat(e.target.value)}
+                            onChange={(e) => setLat(e.target.value.replace(',', '.'))}
                         />
                     </Field>
                     <Field label='Longitude (degrees)'>
                         <input
-                            inputMode='decimal'
                             placeholder='-121.12345'
                             value={lon}
-                            onChange={(e) => setLon(e.target.value)}
+                            onChange={(e) => setLon(e.target.value.replace(',', '.'))}
                         />
                     </Field>
                     <div className='form-actions'>

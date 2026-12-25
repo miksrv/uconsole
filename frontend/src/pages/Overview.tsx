@@ -118,7 +118,7 @@ const History: React.FC<HistoryProps> = ({ resource, title, icon, color, now, pa
 const ServiceLine: React.FC<{ service: ServiceInfo }> = ({ service }) => {
     const hub = useHub()
     const busy = hub.busy?.id === service.id
-    const stopped = service.state === 'stopped'
+    const stopped = service.state === 'stopped' || service.state === 'failed'
     const usesDongle = service.uses.includes('rtlsdr')
     const cost = useDongleCost(service.id, service.name, '')
     // what a Start costs, before it is pressed: the tooltip of the button

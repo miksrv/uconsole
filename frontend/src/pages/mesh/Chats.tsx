@@ -461,13 +461,13 @@ const Bubble = React.memo<{
                         {m.mention && (
                             <span
                                 className='mention-tag'
-                                title={m.reply ? 'A reply to your message' : 'Mentions this node by name'}
+                                title={m.replyToMe ? 'A reply to your message' : 'Mentions this node by name'}
                             >
                                 <Icon
                                     name='mention'
                                     size={11}
                                 />
-                                {m.reply ? 'reply to you' : 'you'}
+                                {m.replyToMe ? 'reply to you' : 'you'}
                             </span>
                         )}
                     </span>
@@ -586,6 +586,9 @@ const Bubble = React.memo<{
 })
 Bubble.displayName = 'Bubble'
 
+/** What was typed and not sent, by chat: it is there again when the chat is opened again. */
+const drafts = new Map<string, string>()
+
 /**
  * The line a message is written in. The text being typed lives here, not in the chat above it: a key
  * pressed redraws this form only, not every message of the chat.
@@ -599,7 +602,8 @@ const Composer = React.memo<{
     /** The hub took the message. `replaces`: the unconfirmed message with the same text it was sent in place of. */
     onSent: (replaces?: number) => Promise<void>
 }>(({ id, title, replyTo, inputRef, onCancelReply, onSent }) => {
-    const [text, setText] = useState('')
+    const [text, setText] = useState(drafts.get(id) ?? '')
+    useEffect(() => void drafts.set(id, text), [id, text])
     /** the Emoji button while its picker is open */
     const [emojiAt, setEmojiAt] = useState<HTMLElement>()
     const [sending, setSending] = useState(false)
@@ -763,8 +767,13 @@ const Thread: React.FC<{
         }
         const whole = page.length < limit.current
         const from = whole || !page.length ? -Infinity : page[0].id
+        // more came while the tab was hidden than a page holds: what is between is not known, so the list starts over
+        const gap = ready && !whole && list.length > 0 && page[0].id > list[list.length - 1].id
+        if (gap) {
+            setOlder('more')
+        }
         setStore((previous) => {
-            const next = new Map(previous)
+            const next = new Map(gap ? [] : previous)
             for (const key of previous.keys()) {
                 if (key >= from) {
                     next.delete(key)

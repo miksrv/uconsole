@@ -126,6 +126,26 @@ interface FieldProps {
     onChange: (value: unknown) => void
 }
 
+/** An input that keeps what is typed as it is ("-", "0.", "a, ") while it tells the value that stands for. */
+const TypedInput: React.FC<Omit<React.ComponentProps<'input'>, 'value' | 'onChange'> & { value: string; onText: (text: string) => void }> = ({
+    value,
+    onText,
+    ...rest
+}) => {
+    const [typed, setTyped] = useState<string>()
+    return (
+        <input
+            {...rest}
+            value={typed ?? value}
+            onChange={(e) => {
+                setTyped(e.target.value)
+                onText(e.target.value)
+            }}
+            onBlur={() => setTyped(undefined)}
+        />
+    )
+}
+
 const FieldInput: React.FC<FieldProps> = ({ field, path, value, stored, onChange }) => {
     const hint = HINTS[path]
     const changed = !same(value, stored)
@@ -141,12 +161,12 @@ const FieldInput: React.FC<FieldProps> = ({ field, path, value, stored, onChange
                 hint={hint ?? 'Several values, separated by commas.'}
                 changed={changed}
             >
-                <input
+                <TypedInput
                     className={field.type === 'bytes' ? 'mono' : ''}
                     value={list.join(', ')}
-                    onChange={(e) =>
+                    onText={(text) =>
                         onChange(
-                            e.target.value
+                            text
                                 .split(',')
                                 .map((part) => part.trim())
                                 .filter(Boolean)
@@ -206,11 +226,11 @@ const FieldInput: React.FC<FieldProps> = ({ field, path, value, stored, onChange
                 changed={changed}
             >
                 <WithUnit unit={spoken(value, unitOf(field.name))}>
-                    <input
+                    <TypedInput
                         type='number'
                         step={field.type === 'float' ? 'any' : 1}
                         value={String(value ?? 0)}
-                        onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))}
+                        onText={(text) => onChange(text === '' ? 0 : Number(text))}
                     />
                 </WithUnit>
             </SettingRow>
@@ -365,16 +385,11 @@ const Section: React.FC<{ section: MeshConfig['sections'][number]; config: MeshC
     const toast = useToast()
     const confirm = useConfirm()
     const stored = useMemo(() => valuesOf(section.fields), [section])
-    const [draft, setDraft] = useState<Values>(stored)
+    // only what was edited: the rest follows the node, also while something is being edited
+    const [edits, setEdits] = useState<Values>({})
+    const draft = useMemo<Values>(() => ({ ...stored, ...edits }), [stored, edits])
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string>()
-    // what the node says wins, unless something is being edited
-    const [touched, setTouched] = useState(false)
-    useEffect(() => {
-        if (!touched) {
-            setDraft(stored)
-        }
-    }, [stored, touched])
 
     const changed = Object.fromEntries(Object.entries(draft).filter(([name, value]) => !same(value, stored[name])))
     const dirty = Object.keys(changed).length > 0
@@ -398,7 +413,7 @@ const Section: React.FC<{ section: MeshConfig['sections'][number]; config: MeshC
             // the form follows the node again only once the saved values were read back: before that
             // it would show the old ones for a moment
             await onSaved()
-            setTouched(false)
+            setEdits({})
         } catch (e) {
             setError((e as Error).message)
         } finally {
@@ -416,10 +431,7 @@ const Section: React.FC<{ section: MeshConfig['sections'][number]; config: MeshC
                 {dirty && (
                     <Button
                         icon='undo'
-                        onClick={() => {
-                            setDraft(stored)
-                            setTouched(false)
-                        }}
+                        onClick={() => setEdits({})}
                     >
                         Discard
                     </Button>
@@ -449,10 +461,7 @@ const Section: React.FC<{ section: MeshConfig['sections'][number]; config: MeshC
                 path={section.name}
                 values={draft}
                 stored={stored}
-                onChange={(name, value) => {
-                    setTouched(true)
-                    setDraft((previous) => ({ ...previous, [name]: value }))
-                }}
+                onChange={(name, value) => setEdits((previous) => ({ ...previous, [name]: value }))}
             />
         </>
     )

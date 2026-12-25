@@ -167,7 +167,7 @@ export const Stats: React.FC = () => {
                 >
                     {data && data.types.length === 0 ? (
                         <div className='card-body'>
-                            <Empty inline>Types come from the offline aircraft database: download it in Settings.</Empty>
+                            <Empty inline>{data.totals.aircraft === 0 ? 'Nothing yet.' : 'Types come from the offline aircraft database: download it in Settings.'}</Empty>
                         </div>
                     ) : (
                         <table className='compact rows-plain'>
@@ -191,7 +191,7 @@ export const Stats: React.FC = () => {
                 >
                     {data && data.operators.length === 0 ? (
                         <div className='card-body'>
-                            <Empty inline>Owners come from the offline aircraft database.</Empty>
+                            <Empty inline>{data.totals.aircraft === 0 ? 'Nothing yet.' : 'Owners come from the offline aircraft database: download it in Settings.'}</Empty>
                         </div>
                     ) : (
                         <table className='compact rows-plain'>

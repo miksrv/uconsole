@@ -266,7 +266,7 @@ export const NoaaPage: React.FC = () => {
     const armed = !!service && !service.disabled
     const listening = !!status?.watching
     const paused = armed && !listening && service?.state === 'stopped'
-    const holder = hub.services?.find((s) => s.id !== 'noaa' && s.uses.includes('rtlsdr') && s.state !== 'stopped')?.name ?? service?.blockedBy
+    const holder = hub.services?.find((s) => s.id !== 'noaa' && s.uses.includes('rtlsdr') && !['stopped', 'failed'].includes(s.state))?.name ?? service?.blockedBy
 
     const stop = async () => {
         if (
