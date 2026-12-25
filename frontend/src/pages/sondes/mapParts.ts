@@ -27,16 +27,15 @@ export const flightMarks = (flight: SondeFlightDetail, path: LngLat[]): SondeMar
         marks.push({ at: path[0], kind: 'first', label: flight.site ? '' : 'first heard' })
     }
     const { alt, lat, lon } = flight.series
-    // the burst: the highest point, when the sonde was heard falling after it
-    const last = alt[alt.length - 1]
-    if (flight.maxAlt !== null && last !== null && flight.maxAlt - last > 300) {
+    // the burst: only for a sonde heard rising and then falling
+    if (flight.maxAlt !== null && flight.burst) {
         let top = 0
         for (let i = 1; i < alt.length; i++) {
             if ((alt[i] ?? -1) > (alt[top] ?? -1)) top = i
         }
         if (lat[top] !== null && lon[top] !== null) {
             // the top itself not heard: the mark is the highest frame, the height the one worked out
-            const label = flight.burst && !flight.burst.heard ? `burst about ${formatHeight(flight.burst.alt)}` : `burst ${formatHeight(flight.maxAlt)}`
+            const label = !flight.burst.heard ? `burst about ${formatHeight(flight.burst.alt)}` : `burst ${formatHeight(flight.maxAlt)}`
             marks.push({ at: [lon[top] as number, lat[top] as number], kind: 'burst', label })
         }
     }

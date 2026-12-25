@@ -241,6 +241,16 @@ export const Settings: React.FC<{ running: boolean }> = ({ running }) => {
                         <span className='dim small'>
                             {state.sitesTotal.toLocaleString()} sites of the world
                             {state.sitesUpdated ? `, updated ${dateOnly(state.sitesUpdated)}` : ''}
+                            {' · '}
+                            <a
+                                href='https://sondehub.org'
+                                target='_blank'
+                                rel='noopener noreferrer'
+                                title='The list is by SondeHub and its contributors, licence CC BY-SA 2.0'
+                            >
+                                SondeHub
+                            </a>
+                            , CC BY-SA 2.0
                         </span>
                     </div>
                 }

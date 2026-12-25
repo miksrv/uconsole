@@ -111,6 +111,13 @@ export const Scope: React.FC<Props> = ({ receiver, state, snap, step, marks, zoo
     const cursor = useRef<HTMLDivElement>(null)
     const latest = useRef(state)
     latest.current = state
+    // a new run of the receiver counts `seq` from 0 again: the old picture may be of another band
+    const restarted = useRef(false)
+    useEffect(() => {
+        if (!state.off) {
+            restarted.current = true
+        }
+    }, [state.off])
     const [width, setWidth] = React.useState(900)
 
     // The view: the part of the span on the screen. It follows the tuned frequency when that leaves it.
@@ -193,6 +200,10 @@ export const Scope: React.FC<Props> = ({ receiver, state, snap, step, marks, zoo
 
         const write = (item: (typeof queue)[number]) => {
             const { row } = item
+            if (restarted.current) {
+                restarted.current = false
+                shown = { seq: -1, center: 0, rate: 0 }
+            }
             if (row.seq !== shown.seq) {
                 // the span moved: slide the history with it, or start again when its width changed
                 if (shown.rate === item.rate && shown.seq >= 0) {

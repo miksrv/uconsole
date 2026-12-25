@@ -69,6 +69,7 @@ const Frequency: React.FC<{ freq: number; min: number; max: number; onTune: (hz:
     const tune = (hz: number) => {
         const next = Math.round(Math.min(Math.max(hz, min), max))
         asked.current = { hz: next, at: performance.now() }
+        now.current = next // several notches may come before the next render
         onTune(next)
     }
     const tuneRef = useRef(tune)
@@ -840,7 +841,7 @@ export const SdrPage: React.FC = () => {
         if (error) {
             toast(error, 'error')
         }
-    }, [error]) // eslint-disable-line react-hooks/exhaustive-deps
+    }, [error, state?.errorAt]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // Nothing starts by opening the page: starting takes the dongle from whatever has it. Say from what.
     const cost = useDongleCost('sdr', 'the receiver', 'Nothing else is using the SDR dongle now.')

@@ -22,6 +22,8 @@ export interface SdrState {
     seq: number
     streaming: boolean
     error: string | null
+    /** when it was, for an action that failed again the same way */
+    errorAt?: number
     /** % of one core the DSP takes, % of the samples that arrive (100 = none lost) */
     load: { cpu: number; samples: number } | null
     /** audio: WAV of what is heard; iq: the raw samples of the whole span (SigMF) */

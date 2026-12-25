@@ -84,7 +84,7 @@ const SondesPanel: React.FC<{ state: SdrState; frames: DecodedFrame[] } & ViewPr
                     <div
                         role='button'
                         tabIndex={0}
-                        key={f.packet}
+                        key={`${f.time} ${f.packet}`} // the numbers start again with the decoder
                         className='sdr-decode-row'
                         title='Open the flight: its path, what it measured'
                         onClick={() => f.sonde && openFlight(f.sonde)}
