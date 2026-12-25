@@ -1,0 +1,51 @@
+name: Release
+
+# Runs when a release is published (`gh release create`, see CLAUDE.md) and attaches the built hub to it:
+# the same files deploy/deploy.sh puts into /opt/uconsole-hub. It does not touch any device.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  archive:
+    name: Attach the Built Hub
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: The tag is this version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p "require('./frontend/package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+              echo "::error::the tag is $TAG, package.json says $version"
+              exit 1
+          fi
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        run: npm ci && npm run build
+        working-directory: frontend
+
+      - name: Pack and attach
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="uconsole-hub-${TAG#v}"
+          tar -czf "$name.tar.gz" --transform "s,^,$name/," backend deploy widget frontend/dist LICENSE CHANGELOG.md
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          gh release upload "$TAG" "$name.tar.gz" "$name.tar.gz.sha256" --clobber
