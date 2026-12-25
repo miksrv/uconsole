@@ -61,6 +61,9 @@ def ocv(volts: float, amps: float) -> float:
     return volts - amps * PACK_OHMS
 
 
+SWAPPED_PERCENT = 35  # a saved count this far from the voltage is of other cells
+
+
 class Gauge:
     def __init__(self, capacity_wh: float = DESIGN_WH, state_file: Path | None = STATE_FILE):
         self.capacity_wh = capacity_wh
@@ -70,6 +73,7 @@ class Gauge:
         self.saved_at = 0.0
         self.source = ''   # what the count started from: full, voltage, saved
         self._load()
+        self._unchecked = self.energy_wh is not None
 
     @property
     def percent(self) -> int | None:
@@ -83,6 +87,11 @@ class Gauge:
         cap = self.capacity_wh
         full = ac and (status in ('Full', 'Not charging') or (status == 'Charging' and volts >= FULL_VOLTS and 0 <= amps < FULL_AMPS))
 
+        if self._unchecked:
+            self._unchecked = False
+            by_voltage = percent_from_ocv(ocv(volts, amps))
+            if not ac and abs(by_voltage - self.percent) > SWAPPED_PERCENT:
+                self.energy_wh = None  # other cells were put in while it was off
         if self.energy_wh is None or self.t is None or not 0 <= now - self.t <= RESEED_SECONDS:
             self.energy_wh = cap if full else cap * percent_from_ocv(ocv(volts, amps)) / 100
             self.source = 'full' if full else 'voltage'
@@ -156,6 +165,10 @@ def _selftest() -> None:
         t += 10
         g.update(3.40, -1.0, 'Discharging', False, t)
     assert g.percent <= 12, g.percent
+    # charged cells put in while it was off: the saved count is of the old ones
+    g = Gauge(state_file=None)
+    g.energy_wh, g.t, g._unchecked = DESIGN_WH * 0.05, 0.0, True
+    assert g.update(4.05, -0.8, 'Discharging', False, 120) > 80
     print('gauge ok')
 
 

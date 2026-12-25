@@ -1,0 +1,13 @@
+[Unit]
+Description=uConsole Hub: keep the AXP221 charge counter within the battery capacity
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/uconsole-gauge-clamp
+TimeoutStartSec=20
+Nice=10
+# every 5 minutes: only its own lines go to the journal, not "Starting" and "Finished"
+LogLevelMax=notice
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes

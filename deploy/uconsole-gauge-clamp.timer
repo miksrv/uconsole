@@ -1,0 +1,10 @@
+[Unit]
+Description=uConsole Hub: check the AXP221 charge counter every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

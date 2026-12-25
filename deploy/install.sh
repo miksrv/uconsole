@@ -19,7 +19,7 @@ if [ ! -f "/etc/apt/sources.list.d/network:Meshtastic:beta.list" ]; then
     install -m 644 "$APP/deploy/meshtastic/meshtastic.gpg" /etc/apt/trusted.gpg.d/network_Meshtastic_beta.gpg
     apt-get update -qq
 fi
-base=(python3-venv git curl rsync meshtasticd gpsd gpsd-clients rtl-sdr rtl-433 multimon-ng)
+base=(python3-venv git curl rsync meshtasticd gpsd gpsd-clients rtl-sdr rtl-433 multimon-ng i2c-tools)
 missing=()
 for pkg in "${base[@]}"; do dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg"); done
 if [ ${#missing[@]} -gt 0 ]; then
@@ -152,8 +152,8 @@ PMTILES_SHA256=f8bd47e7ea866863489cad588fbaf2f31f42e5821f7a03f009b3769f05801cb1 
 if ! /usr/local/bin/pmtiles version 2>/dev/null | grep -q "$PMTILES_VERSION"; then
     echo ">>> pmtiles $PMTILES_VERSION"
     tmp=$(mktemp -d)
-    base="https://github.com/protomaps/go-pmtiles/releases/download/v$PMTILES_VERSION"
-    curl -fsSL -o "$tmp/pmtiles.tgz" "$base/go-pmtiles_${PMTILES_VERSION}_Linux_arm64.tar.gz"
+    release="https://github.com/protomaps/go-pmtiles/releases/download/v$PMTILES_VERSION"
+    curl -fsSL -o "$tmp/pmtiles.tgz" "$release/go-pmtiles_${PMTILES_VERSION}_Linux_arm64.tar.gz"
     echo "$PMTILES_SHA256  $tmp/pmtiles.tgz" | sha256sum -c --quiet
     tar -xzf "$tmp/pmtiles.tgz" -C "$tmp" pmtiles
     install -m 0755 "$tmp/pmtiles" /usr/local/bin/pmtiles
@@ -206,6 +206,9 @@ install -d -o "$USER_NAME" -g "$USER_NAME" /var/lib/uconsole-hub/roads
 
 # desktop SDR apps: wrapper that borrows the dongle from the hub (menu entries installed by deploy.sh)
 install -m 0755 "$APP/deploy/uconsole-sdr-run" /usr/local/bin/uconsole-sdr-run
+
+# the battery percent of the power chip: its charge counter is kept within the capacity (root, by a timer)
+install -m 0755 "$APP/deploy/uconsole-gauge-clamp" /usr/local/bin/uconsole-gauge-clamp
 
 # polkit rule for the whitelisted units
 (cd "$APP/backend" && "$APP/venv/bin/python" -m hub.cli polkit) > /etc/polkit-1/rules.d/50-uconsole-hub.rules
@@ -285,6 +288,7 @@ install -m 644 "$APP/deploy/uconsole-hub.socket" "$APP/deploy/uconsole-hub.servi
     "$APP/deploy/uconsole-sdr.service" "$APP/deploy/uconsole-sensors.service" \
     "$APP/deploy/uconsole-sondes.service" \
     "$APP/deploy/uconsole-survey.service" "$APP/deploy/uconsole-audio.socket" \
+    "$APP/deploy/uconsole-gauge-clamp.service" "$APP/deploy/uconsole-gauge-clamp.timer" \
     /etc/systemd/system/
 # Web console: its shells belong to the desktop user
 sed "s/@USER@/$DESKTOP_USER/" "$APP/deploy/uconsole-console.service" > /etc/systemd/system/uconsole-console.service
@@ -294,6 +298,7 @@ sed "s/@USER@/$DESKTOP_USER/" "$APP/deploy/uconsole-audio.service" > /etc/system
 chmod 644 /etc/systemd/system/uconsole-audio.service
 systemctl daemon-reload
 systemctl enable --quiet uconsole-hub.socket uconsole-hub.service
+systemctl enable --quiet --now uconsole-gauge-clamp.timer
 # the volume helper is started by its socket on the first request and leaves when idle
 systemctl enable --quiet --now uconsole-audio.socket
 # a running helper would keep the old code until it leaves: stop it, the next request starts the new one

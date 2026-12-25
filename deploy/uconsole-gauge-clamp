@@ -1,0 +1,38 @@
+#!/bin/sh
+# Keep the AXP221 charge counter from standing above the battery capacity.
+# The chip's percent is capped at 100, so while the counter (registers 0xE2/0xE3) is above the capacity
+# (0xE0/0xE1) the desktop shows 100 % whatever is left. As in the Allwinner vendor driver, the counter is
+# then set to the capacity. Nothing else is ever written. Run as root by uconsole-gauge-clamp.timer;
+# measurements: docs/notes/hub.md.
+set -eu
+
+CHIP=${GAUGE_CHIP:-/sys/bus/i2c/devices/0-0034}
+BUS=0
+ADDR=0x34
+
+# another board or another power chip: these registers may mean something else there
+grep -q 'x-powers,axp221' "$CHIP/of_node/compatible" 2>/dev/null || exit 0
+
+[ -e /dev/i2c-$BUS ] || modprobe i2c-dev
+
+get() { i2cget -f -y $BUS $ADDR "$1"; }  # -f: the kernel driver holds the chip
+fail() { echo "<3>$1"; exit 1; }
+
+cap_hi=$(get 0xe0)
+cap_lo=$(get 0xe1)
+hi=$(get 0xe2)
+lo=$(get 0xe3)
+[ "$(get 0xe2)" = "$hi" ] || exit 0  # the counter moved on between the two bytes: next time
+
+# bit 7 of the high byte says that the value is set; the other 15 bits count 1.456 mAh each
+[ $((cap_hi & 0x80)) -ne 0 ] || exit 0
+capacity=$(((cap_hi & 0x7f) << 8 | cap_lo))
+counter=$(((hi & 0x7f) << 8 | lo))
+[ "$capacity" -gt 0 ] && [ "$counter" -gt "$capacity" ] || exit 0
+
+i2cset -f -y $BUS $ADDR 0xe2 "$cap_hi"
+i2cset -f -y $BUS $ADDR 0xe3 "$cap_lo"
+
+now=$((($(get 0xe2) & 0x7f) << 8 | $(get 0xe3)))
+[ "$now" -le $((capacity + 5)) ] || fail "charge counter is still $((now * 1456 / 1000)) mAh after the write"
+echo "<5>charge counter $((counter * 1456 / 1000)) mAh set to the capacity, $((capacity * 1456 / 1000)) mAh"

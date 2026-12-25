@@ -23,6 +23,7 @@ FINE_KEEP = 720      # 1 h of 5 s samples
 COARSE_SECONDS = 60
 COARSE_KEEP = 1440   # 24 h of 1 min averages
 STATE_FILE = STATE_DIR / 'metrics.json'
+SAVE_SECONDS = 3600  # and when the hub stops
 
 THERMAL = Path('/sys/class/thermal/thermal_zone0/temp')
 
@@ -122,12 +123,16 @@ class Metrics:
 
     async def run(self):
         self.load()
+        saved = time.monotonic()
         try:
             while True:
                 try:
                     self.sample()
                 except Exception:
                     log.exception('metrics sample failed')
+                if time.monotonic() - saved >= SAVE_SECONDS:
+                    saved = time.monotonic()
+                    await asyncio.to_thread(self.save)  # a power cut loses an hour of the charts, not a day
                 await asyncio.sleep(SAMPLE_SECONDS)
         finally:
             self.save()

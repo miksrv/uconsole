@@ -25,6 +25,7 @@ STATE_FILE = STATE_DIR / 'power.json'
 SYSTEMCTL = '/usr/bin/systemctl'
 BLUETOOTHCTL = '/usr/bin/bluetoothctl'
 POWERSAVE_UNIT = 'uconsole-powersave.service'
+GOVERNOR = Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_governor')
 
 WARN_PERCENT = 15
 SHUTDOWN_PERCENT = 5
@@ -192,7 +193,7 @@ class PowerMonitor:
 
     async def saver_status(self) -> dict:
         state = _load_state()
-        governor = Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_governor').read_text().strip()
+        governor = GOVERNOR.read_text().strip()
         return {
             'on': bool(state.get('saver')),
             'governor': governor,
@@ -223,6 +224,17 @@ class PowerMonitor:
         _save_state(state)
         cache.drop('bluetooth')
         return await self.saver_status()
+
+
+def after_boot() -> None:
+    """The saver does not survive a reboot (the CPU, Bluetooth and the screen are normal again): nor does its switch."""
+    state = _load_state()
+    try:
+        governor = GOVERNOR.read_text().strip()
+    except OSError:
+        return
+    if state.get('saver') and governor != 'powersave':
+        _save_state({**state, 'saver': False})
 
 
 def _load_state() -> dict:
