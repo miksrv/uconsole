@@ -1,7 +1,7 @@
-fastapi>=0.115
-uvicorn>=0.32
-websockets>=13
-meshtastic>=2.5
-httpx>=0.27
-numpy>=1.24
-dbus-fast>=2
+fastapi==0.168.5
+uvicorn==0.58.0
+websockets==17.4
+meshtastic==2.7.11
+httpx==0.29.0
+numpy==2.4.6
+dbus-fast==5.2.0
