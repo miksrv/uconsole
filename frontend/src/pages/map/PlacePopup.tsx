@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 import { Icon } from '../../components/Icon'
 import { Popover } from '../../components/Popover'
@@ -65,14 +65,32 @@ interface PlaceProps {
     onFollow: (profile?: RouteProfile) => void
     onDelete: () => void
     onClose: () => void
+    /** ask for the place again: its address comes a moment after it was saved */
+    onRefresh: () => void
 }
 
+/** The hub finds the address of a new point in a second or two; with no internet it may stay unknown. */
+const ADDRESS_ASKS = 4
+
 /** A saved point, route or area: its figures, name, note, colour and, for a point, its icon. */
-export const PlacePopup: React.FC<PlaceProps> = ({ place, at, format, onFormat, origin, onChange, onFollow, onDelete, onClose }) => {
+export const PlacePopup: React.FC<PlaceProps> = ({ place, at, format, onFormat, origin, onChange, onFollow, onDelete, onClose, onRefresh }) => {
     const props = place.properties
     const [name, setName] = useState(props.name)
     const [note, setNote] = useState(props.note)
     const [choosing, setChoosing] = useState<HTMLElement>()
+    const [asks, setAsks] = useState(0)
+    // only for one just saved: the address of an older one is known, or comes with the next look at the places
+    const waiting = props.kind === 'point' && !props.address && asks < ADDRESS_ASKS && Date.now() / 1000 - props.created < 60
+    useEffect(() => {
+        if (!waiting) {
+            return
+        }
+        const timer = window.setTimeout(() => {
+            setAsks((n) => n + 1)
+            onRefresh()
+        }, 1500)
+        return () => window.clearTimeout(timer)
+    }, [waiting, asks]) // eslint-disable-line react-hooks/exhaustive-deps
     const dirty = name.trim() !== props.name || note.trim() !== props.note
     const current = props.color || KIND_COLOR[props.kind]
     return (
@@ -81,6 +99,7 @@ export const PlacePopup: React.FC<PlaceProps> = ({ place, at, format, onFormat, 
                 title={KIND_LABEL[props.kind]}
                 onClose={onClose}
             />
+            {props.address && <div className='place-address'>{props.address}</div>}
             {props.kind === 'point' ? (
                 <Coords
                     at={at}

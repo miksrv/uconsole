@@ -72,17 +72,13 @@ const dms = (value: number, positive: string, negative: string) => {
     return `${d}°${String(m).padStart(2, '0')}′${s.toFixed(1).padStart(4, '0')}″${value >= 0 ? positive : negative}`
 }
 
-/** WGS84 to UTM: "10S 551234 4163456". Outside 80°S..84°N there is no UTM. */
-const utm = (lat: number, lon: number): string | undefined => {
-    if (lat < -80 || lat > 84) {
-        return undefined
-    }
+/** WGS84 to metres east and north in a UTM zone. */
+const grid = (lat: number, lon: number, zone: number): [number, number] => {
     const a = 6378137
     const f = 1 / 298.257223563
     const k0 = 0.9996
     const e2 = f * (2 - f)
     const ep2 = e2 / (1 - e2)
-    const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1)
     const phi = rad(lat)
     const n = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2)
     const t = Math.tan(phi) ** 2
@@ -95,15 +91,23 @@ const utm = (lat: number, lon: number): string | undefined => {
             ((15 * e2 ** 2) / 256 + (45 * e2 ** 3) / 1024) * Math.sin(4 * phi) -
             ((35 * e2 ** 3) / 3072) * Math.sin(6 * phi))
     const easting = k0 * n * (A + ((1 - t + c) * A ** 3) / 6 + ((5 - 18 * t + t ** 2 + 72 * c - 58 * ep2) * A ** 5) / 120) + 500000
-    let northing =
+    const northing =
         k0 *
         (m +
             n *
                 Math.tan(phi) *
                 (A ** 2 / 2 + ((5 - t + 9 * c + 4 * c ** 2) * A ** 4) / 24 + ((61 - 58 * t + t ** 2 + 600 * c - 330 * ep2) * A ** 6) / 720))
-    if (lat < 0) {
-        northing += 10000000
+    return [easting, northing]
+}
+
+/** "10S 551234 4163456". Outside 80°S..84°N there is no UTM. */
+const utm = (lat: number, lon: number): string | undefined => {
+    if (lat < -80 || lat > 84) {
+        return undefined
     }
+    const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1)
+    const [easting, north] = grid(lat, lon, zone)
+    const northing = lat < 0 ? north + 10000000 : north
     const band = 'CDEFGHJKLMNPQRSTUVWXX'[Math.floor((lat + 80) / 8)]
     return `${zone}${band} ${Math.round(easting)} ${Math.round(northing)}`
 }
@@ -116,6 +120,37 @@ export const formatCoord = (lat: number, lon: number, format: CoordFormat = 'dd'
         return utm(lat, lon) ?? `${lat.toFixed(5)}, ${lon.toFixed(5)}`
     }
     return `${lat.toFixed(5)}, ${lon.toFixed(5)}`
+}
+
+const fromUtm = (zone: number, south: boolean, easting: number, northing: number): LngLat => {
+    const north = south ? northing - 10000000 : northing
+    let lat = north / 110600
+    let lon = zone * 6 - 183
+    // the way back by trying: each step leaves a small part of the error
+    for (let i = 0; i < 12; i++) {
+        const [e, n] = grid(lat, lon, zone)
+        lat = Math.max(-85, Math.min(85, lat + (north - n) / 111000))
+        lon += (easting - e) / (111320 * Math.cos(rad(lat)))
+    }
+    return [lon, lat]
+}
+
+/** Coordinates typed or pasted in any of the hub's formats, latitude first. "12 34" is no place: decimals are needed. */
+export const parseCoord = (text: string): LngLat | undefined => {
+    let at: LngLat | undefined
+    const plain = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(text)
+    const grade = `(\\d{1,3}(?:\\.\\d+)?)\\s*°\\s*(?:(\\d{1,2}(?:\\.\\d+)?)\\s*['′’]\\s*)?(?:(\\d{1,2}(?:\\.\\d+)?)\\s*(?:["″”]|'')\\s*)?`
+    const degrees = new RegExp(`^\\s*${grade}([NS])[\\s,;]*${grade}([EW])\\s*$`, 'i').exec(text)
+    const metres = /^\s*(\d{1,2})\s?([C-HJ-NP-X])\s+(\d{6})(?:\.\d+)?[\s,]+(\d{1,8})(?:\.\d+)?\s*$/i.exec(text)
+    if (plain && text.includes('.')) {
+        at = [Number(plain[2]), Number(plain[1])]
+    } else if (degrees) {
+        const value = (i: number) => Number(degrees[i]) + Number(degrees[i + 1] ?? 0) / 60 + Number(degrees[i + 2] ?? 0) / 3600
+        at = [value(5) * (/w/i.test(degrees[8]) ? -1 : 1), value(1) * (/s/i.test(degrees[4]) ? -1 : 1)]
+    } else if (metres && Number(metres[1]) >= 1 && Number(metres[1]) <= 60) {
+        at = fromUtm(Number(metres[1]), metres[2].toUpperCase() < 'N', Number(metres[3]), Number(metres[4]))
+    }
+    return at && Math.abs(at[1]) <= 85 && Math.abs(at[0]) <= 180 ? at : undefined
 }
 
 const round4 = (v: number) => Math.round(v * 1e4) / 1e4

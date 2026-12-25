@@ -266,9 +266,17 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
         // The content often grows after it opens (it loads). MapLibre picks the side of the point again on every
         // move from the size of that moment, so a popup that opened above its point jumped below it a moment
         // later. The side it opened on stays; if the popup then leaves the map, the map moves under it just enough.
-        const side = /maplibregl-popup-anchor-([a-z-]+)/.exec(popup.getElement()?.className ?? '')?.[1]
-        if (side) {
-            popup.options.anchor = side as maplibregl.PositionAnchor
+        const keepSide = () => {
+            const side = /maplibregl-popup-anchor-([a-z-]+)/.exec(popup.getElement()?.className ?? '')?.[1]
+            if (side) {
+                popup.options.anchor = side as maplibregl.PositionAnchor
+            }
+        }
+        // opened while the map is on its way to the point: the side is known when it is there
+        if (map.isMoving()) {
+            map.once('moveend', keepSide)
+        } else {
+            keepSide()
         }
         let settle = 0
         const fitIn = () => {
@@ -278,10 +286,19 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
                 if (!el) {
                     return
                 }
+                if (map.isMoving()) {
+                    // moving it now would stop it half way
+                    map.off('moveend', fitIn)
+                    map.once('moveend', fitIn)
+                    return
+                }
                 const box = el.getBoundingClientRect()
                 const area = map.getContainer().getBoundingClientRect()
                 const margin = 10
-                const top = 60 // the page's buttons lie over the top of the map
+                // the page's buttons lie over the top of the map, and the search field under them
+                const search = map.getContainer().parentElement?.querySelector('.map-search')?.getBoundingClientRect()
+                const under = search && box.right > search.left && box.left < search.right ? search.bottom - area.top + margin : 60
+                const top = box.height + under + margin < area.height ? under : 60
                 // a bar over the bottom (a route) must not cover the popup's buttons, if there is room for both
                 const bar = map.getContainer().parentElement?.querySelector('.map-drawbar')?.getBoundingClientRect().top ?? area.bottom
                 const bottom = box.height + top + margin < bar - area.top ? Math.min(bar, area.bottom) : area.bottom
@@ -297,6 +314,8 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
         return () => {
             watcher.disconnect()
             window.clearTimeout(settle)
+            map.off('moveend', keepSide)
+            map.off('moveend', fitIn)
             popup.off('close', closed)
             popup.remove()
         }

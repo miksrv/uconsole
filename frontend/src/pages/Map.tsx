@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Badge, Button, Loading, useConfirm, useToast } from '../components/ui'
 import { lazyPage } from '../components/PageGuard'
-import { api, type HubRoute, type Place, type RouteProfile, type Track, type TrackHeard } from '../lib/api'
+import { api, type FoundPlace, type HubRoute, type Place, type RouteProfile, type Track, type TrackHeard } from '../lib/api'
 import { plural, shortAgo } from '../lib/format'
 import { useHub, useService } from '../lib/hub'
 import { MAP_PREFS_KEY, readPrefs, usePrefs } from '../lib/prefs'
@@ -18,7 +18,7 @@ import { usePoll } from '../lib/usePoll'
 import { type Basemap, type Flavor, maplibregl } from '../map/engine'
 import { COLORS } from '../map/colors'
 import { type Bbox, boundsOf, boxOf, COORD_FORMATS, type CoordFormat, formatCoord, formatDistance, type LngLat } from '../map/geo'
-import { type CoverageBox, CoverageLayer, HIT_LAYERS, LineLayer, NodesLayer, PositionLayer, RouteEndsLayer, RouteLayer } from '../map/layers'
+import { type CoverageBox, CoverageLayer, HIT_LAYERS, LineLayer, NodesLayer, PositionLayer, RouteEndsLayer, RouteGapLayer, RouteLayer } from '../map/layers'
 import { type FeatureKind, FeaturesLayer, SelectedPointLayer } from '../map/placesLayer'
 import { MapPopup, MapView, usePointer } from '../map/MapView'
 import { DraftLayer, withoutLast } from '../map/draft'
@@ -30,6 +30,7 @@ import { OfflinePanel } from './map/OfflinePanel'
 import { PlacesPanel } from './map/PlacesPanel'
 import { InfoPopup, LocationPopup, type Origin } from './map/Popups'
 import { PlacePopup } from './map/PlacePopup'
+import { SearchBar, type SearchPick } from './map/SearchBar'
 import { RouteBar } from './map/RouteBar'
 import { useGuide, useGuideId } from './map/useGuide'
 import { profileOf, RouteStartContext, useRoute } from './map/useRoute'
@@ -95,9 +96,10 @@ const readMapPrefs = (): Prefs => {
 /** The line of the track being recorded is asked for again at most this often. */
 const LIVE_LINE_MS = 20000
 
-type Pane = 'layers' | 'places' | 'tracks' | 'offline'
+/** The search is a bar in the same place as the windows: one of them at a time. */
+type Pane = 'layers' | 'places' | 'tracks' | 'offline' | 'search'
 
-const PANES: Record<Pane, string> = {
+const PANES: Record<Exclude<Pane, 'search'>, string> = {
     layers: 'Map and layers',
     places: 'Points, routes, areas',
     tracks: 'Tracks',
@@ -106,6 +108,8 @@ const PANES: Record<Pane, string> = {
 
 type Popup =
     | { kind: 'location'; at: LngLat }
+    /** an address or a name of the map, from the search */
+    | { kind: 'found'; at: LngLat; found: FoundPlace }
     | { kind: 'place'; at: LngLat; id: number }
     | { kind: 'node' | 'aircraft' | 'sonde'; at: LngLat; props: Record<string, unknown> }
     | { kind: 'track'; at: LngLat; live: boolean }
@@ -191,6 +195,13 @@ const fitRoute = (map: MapLibre | null, box?: Bbox) => {
     )
 }
 
+/** What the search found, as the mark of a point that is not saved. */
+const foundMark = (found: FoundPlace): GeoJSON.Feature => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [found.lon, found.lat] },
+    properties: { kind: 'point', name: '', color: COLORS.draft, icon: '' }
+})
+
 const fit = (map: MapLibre | null, box?: Bbox) => {
     if (map && box) {
         map.fitBounds(
@@ -273,7 +284,7 @@ export const MapPage: React.FC = () => {
     // the map never wakes the GPS by itself: the live position control does (map/LiveGpsControl.tsx), and "Go" on a
     // route (`follow`). Then also while the window is hidden: 30 s without a poll and the GPS sleeps
     const guideId = useGuideId()
-    const guiding = guideId[0] !== undefined
+    const guiding = guideId.id !== undefined
     const live = usePoll(() => api.map.live(guiding), guiding ? 2000 : 3000, guiding ? 6000 : undefined, [guiding])
     const places = usePoll(api.places.list, 60000)
 
@@ -358,6 +369,7 @@ export const MapPage: React.FC = () => {
     useEffect(() => {
         if (map && sensorShown && fittedSensor.current !== sensorShown.id) {
             fittedSensor.current = sensorShown.id
+            setAway(true)
             fit(map, sensorBounds(sensorShown.places))
         }
     }, [map, sensorShown])
@@ -378,6 +390,7 @@ export const MapPage: React.FC = () => {
         if (!prefs.hazards[layer]) {
             update({ hazards: { ...prefs.hazards, [layer]: true } })
         }
+        setAway(true)
         if (place.point) {
             map.easeTo({ center: place.at, zoom: Math.max(map.getZoom(), 9), duration: 600 })
         } else {
@@ -487,6 +500,7 @@ export const MapPage: React.FC = () => {
     useEffect(() => {
         if (map && savedLine && fittedTrack.current !== savedLine.id) {
             fittedTrack.current = savedLine.id
+            setAway(true)
             fit(map, boundsOf(savedLine.coordinates as LngLat[]))
         }
     }, [map, savedLine])
@@ -495,8 +509,8 @@ export const MapPage: React.FC = () => {
 
     const mapRef = useRef(map)
     mapRef.current = map
-    // while one follows a route the map stays on the position: no jump to the whole of a new one
-    const route = useRoute((ready) => !guiding && fitRoute(mapRef.current, boundsOf(ready.coords)))
+    // after Reroute the map stays on the position: no jump to the whole of the new one
+    const route = useRoute((ready) => guideId.carry.current !== ready.to.join() && fitRoute(mapRef.current, boundsOf([ready.from, ...ready.coords, ready.to])))
     const guide = useGuide(route, fix, guideId)
     const [away, setAway] = useState(false)
     useEffect(() => {
@@ -557,6 +571,7 @@ export const MapPage: React.FC = () => {
     const showOutside = ({ coords }: HubRoute) => {
         const outside = coords.filter(([lon, lat]) => !regions.some(({ bbox: b }) => lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3]))
         setPane('offline')
+        setAway(true)
         // once the window is there: the view leaves room for it
         window.setTimeout(() => fitRoute(mapRef.current, boundsOf(outside.length ? outside : coords)), 50)
     }
@@ -697,6 +712,21 @@ export const MapPage: React.FC = () => {
         return () => window.removeEventListener('keydown', key)
     }, [popupOpen, placesOpen, pickingStart]) // eslint-disable-line react-hooks/exhaustive-deps
 
+    // "/" opens the search, or goes back to its field
+    const [searchAsked, setSearchAsked] = useState(0)
+    useEffect(() => {
+        const key = (e: KeyboardEvent) => {
+            const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select, dialog'))
+            if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
+                e.preventDefault()
+                setPane('search')
+                setSearchAsked((n) => n + 1)
+            }
+        }
+        window.addEventListener('keydown', key)
+        return () => window.removeEventListener('keydown', key)
+    }, [])
+
     // with a tool: no zoom on a double click, Escape takes back a point while drawing. The cursor of a line or an
     // area is set by DraftLayer (crosshair, a hand over a point that takes a click), of a box here.
     const toolKind = tool?.kind
@@ -738,11 +768,69 @@ export const MapPage: React.FC = () => {
 
     const showPlace = (place: Place) => {
         const at = anchorOf(place)
+        setAway(true) // while a route is followed: the button in its bar brings the map back
         setPopup({ kind: 'place', at, id: place.id })
         if (place.geometry.type === 'Point') {
             map?.easeTo({ center: at, zoom: Math.max(map.getZoom(), 13) })
         } else {
             fit(map, boundsOf(verticesOf(place)))
+        }
+    }
+
+    const showFound = (pick: SearchPick) => {
+        const go = (at: LngLat, zoom: number) => map?.easeTo({ center: at, zoom: Math.max(map.getZoom(), zoom), duration: 600 })
+        if (pick.kind === 'place') {
+            const place = places.data?.features.find((f) => f.id === pick.id)
+            if (place && route.picking && place.geometry.type === 'Point') {
+                route.startFrom(place.geometry.coordinates as LngLat)
+            } else if (place) {
+                const layer = `${place.properties.kind}s` as 'points' | 'routes' | 'areas'
+                update({ show: { ...show, [layer]: true } })
+                showPlace(place)
+            }
+            return
+        }
+        setAway(true)
+        if (pick.kind === 'sensor') {
+            if (map && sensorShown?.id === pick.id) {
+                fit(map, sensorBounds(sensorShown.places)) // shown already: back to it
+            }
+            window.location.hash = `#/map/sensor/${pick.id}`
+        } else if (pick.kind === 'track') {
+            update({ show: { ...show, tracks: true } })
+            if (map && savedLine?.id === pick.track.id) {
+                fit(map, boundsOf(savedLine.coordinates as LngLat[]))
+            }
+            setShownTrack(pick.track)
+        } else {
+            const at: LngLat = pick.kind === 'found' ? [pick.found.lon, pick.found.lat] : pick.at
+            if (route.picking) {
+                // a start is being picked: what was found is one too
+                route.startFrom(at)
+                return
+            }
+            if (pick.kind === 'location') {
+                go(at, 15)
+                setPopup({ kind: 'location', at })
+            } else if (pick.kind === 'found') {
+                const { found } = pick
+                if (found.box) {
+                    fit(map, found.box)
+                } else {
+                    // a city is looked at whole, also from a street close by
+                    if (found.kind === 'city') {
+                        map?.easeTo({ center: at, zoom: 12, duration: 600 })
+                    } else {
+                        go(at, 16)
+                    }
+                }
+                setPopup({ kind: 'found', at, found })
+            } else {
+                const layer = { node: 'nodes', aircraft: 'aircraft', sonde: 'sondes' } as const
+                update({ show: { ...show, [layer[pick.kind]]: true } })
+                go(at, pick.kind === 'node' ? 14 : 10)
+                setPopup({ kind: pick.kind, at, props: pick.kind === 'aircraft' ? { hex: pick.id } : { id: pick.id } })
+            }
         }
     }
 
@@ -914,6 +1002,12 @@ export const MapPage: React.FC = () => {
                             <MapSondes sondes={data?.sondes ?? []} />
                         </React.Suspense>
                     )}
+                    <RouteGapLayer
+                        coordinates={route.active?.coords}
+                        from={route.active?.from}
+                        to={route.active?.to}
+                        faded={Boolean(route.next)}
+                    />
                     <RouteEndsLayer
                         from={route.next ? route.nextFrom : route.active?.from}
                         to={route.next ?? route.active?.to}
@@ -951,6 +1045,33 @@ export const MapPage: React.FC = () => {
                             />
                         </MapPopup>
                     )}
+                    {popup?.kind === 'found' && (
+                        <>
+                            <SelectedPointLayer
+                                key={popup.at.join(',')}
+                                place={foundMark(popup.found)}
+                            />
+                            <MapPopup
+                                at={popup.at}
+                                onClose={popupProps.onClose}
+                            >
+                                <InfoPopup
+                                    title={popup.found.name}
+                                    lines={[popup.found.detail]}
+                                    notes={[popup.found.approx && 'Approximate: the house is not on the map']}
+                                    at={popup.at}
+                                    {...popupProps}
+                                >
+                                    <Button
+                                        icon='save'
+                                        onClick={() => void savePoint(popup.at, popup.found.name)}
+                                    >
+                                        Save point
+                                    </Button>
+                                </InfoPopup>
+                            </MapPopup>
+                        </>
+                    )}
                     {popup?.kind === 'place' && shownPlace && (
                         <MapPopup
                             at={popup.at}
@@ -969,6 +1090,7 @@ export const MapPage: React.FC = () => {
                                         toast((e as Error).message, 'error')
                                     }
                                 }}
+                                onRefresh={() => void places.refresh()}
                                 onFollow={async (profile) => {
                                     if (await route.follow(shownPlace.id, profile)) {
                                         setPopup(undefined)
@@ -992,6 +1114,7 @@ export const MapPage: React.FC = () => {
                                             await api.places.remove(shownPlace.id)
                                             setPopup(undefined)
                                             void places.refresh()
+                                            void route.refresh() // a saved route deleted comes back to the last ones
                                         } catch (e) {
                                             toast((e as Error).message, 'error')
                                         }
@@ -1266,6 +1389,15 @@ export const MapPage: React.FC = () => {
 
             <div className='map-tools'>
                 <Button
+                    variant={pane === 'search' ? 'primary' : undefined}
+                    icon='search'
+                    aria-pressed={pane === 'search'}
+                    title='Search: addresses, places, nodes, sensors, aircraft ( / )'
+                    onClick={() => toggle('search')}
+                >
+                    <span className='tool-label'>Search</span>
+                </Button>
+                <Button
                     variant={pane === 'layers' ? 'primary' : undefined}
                     icon='layers'
                     aria-pressed={pane === 'layers'}
@@ -1340,7 +1472,23 @@ export const MapPage: React.FC = () => {
                 />
             )}
 
-            {pane && (
+            {pane === 'search' && (
+                <SearchBar
+                    places={places.data}
+                    live={data}
+                    format={prefs.coords}
+                    center={() => {
+                        const c = map?.getCenter()
+                        return c ? [c.wrap().lng, c.lat] : [0, 0]
+                    }}
+                    origin={origin?.at}
+                    asked={searchAsked}
+                    onPick={showFound}
+                    onClose={() => setPane(undefined)}
+                />
+            )}
+
+            {pane && pane !== 'search' && (
                 <section
                     className='map-window floating'
                     role='dialog'
@@ -1461,7 +1609,10 @@ export const MapPage: React.FC = () => {
                             areas={areas}
                             rasterJob={tiles.data?.download ?? null}
                             onChanged={refreshStored}
-                            onShow={(bbox) => fit(map, bbox)}
+                            onShow={(bbox) => {
+                                setAway(true)
+                                fit(map, bbox)
+                            }}
                         />
                     )}
                 </section>
