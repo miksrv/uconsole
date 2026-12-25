@@ -12,7 +12,7 @@ import { useEffect, useMemo } from 'react'
 import { CLUSTERED, clusterLayers, SINGLE } from './cluster'
 import { EMPTY, useMap, useMapLayers } from './MapView'
 import { anchor } from './terrain'
-import { type Bbox, boxRing, type LngLat } from './geo'
+import { type Bbox, boxRing, distance, type LngLat } from './geo'
 
 import { COLORS } from './colors'
 import type { Spot } from './guide'
@@ -253,7 +253,12 @@ export const RouteLayer: React.FC<{ coordinates?: LngLat[]; under?: string; fade
     ])
     useEffect(() => {
         try {
-            const before = anchor(map)
+            let before = anchor(map)
+            // on a raster map there are no labels to stay under: over the relief, not under it
+            const ids = map.getStyle().layers.map((l) => l.id)
+            for (let i = ids.indexOf(before ?? ''); i >= 0 && before && /^(terrain-|heat-)/.test(before); i++) {
+                before = ids[i + 1]
+            }
             if (before && !before.startsWith('route')) {
                 map.moveLayer('route-edge', before)
                 map.moveLayer('route', before)
@@ -262,6 +267,43 @@ export const RouteLayer: React.FC<{ coordinates?: LngLat[]; under?: string; fade
             // between two styles
         }
     }, [map, epoch, under])
+    return null
+}
+
+/** A shorter one is only the width of a street or a yard. */
+const GAP_M = 25
+
+/** Where no road leads: straight dashes between the ends of the line and the places that were asked for. */
+export const RouteGapLayer: React.FC<{ coordinates?: LngLat[]; from?: LngLat; to?: LngLat; faded?: boolean }> = ({
+    coordinates,
+    from,
+    to,
+    faded = false
+}) => {
+    const data = useMemo<GeoJSON.FeatureCollection>(() => {
+        const ends = coordinates?.length ? [from && [from, coordinates[0]], to && [coordinates[coordinates.length - 1], to]] : []
+        return {
+            type: 'FeatureCollection',
+            features: ends.flatMap((gap) =>
+                gap && distance(gap[0], gap[1]) > GAP_M
+                    ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: gap }, properties: { opacity: faded ? 0.35 : 1 } }]
+                    : []
+            )
+        }
+    }, [coordinates, from, to, faded])
+    useMapLayers('gap', data, () => [
+        {
+            id: 'gap-edge',
+            type: 'line',
+            layout: { 'line-cap': 'round' },
+            paint: { 'line-color': '#fff', 'line-width': 6, 'line-opacity': ['*', 0.9, ['get', 'opacity']] }
+        },
+        {
+            id: 'gap',
+            type: 'line',
+            paint: { 'line-color': COLORS.navigation, 'line-width': 3, 'line-dasharray': [2, 1.5], 'line-opacity': ['get', 'opacity'] }
+        }
+    ])
     return null
 }
 

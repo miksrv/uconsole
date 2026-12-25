@@ -6,9 +6,9 @@ import { Button } from '../../components/ui'
 import type { HubRoute, RouteJob, StationLocation } from '../../lib/api'
 import { formatDuration, formatMeters, shortAgo } from '../../lib/format'
 import { readPrefs, writePrefs } from '../../lib/prefs'
-import type { LngLat } from '../../map/geo'
+import { formatBearing, type LngLat } from '../../map/geo'
 import type { Guide } from './useGuide'
-import { profileOf, type RouteControl, routeFigures } from './useRoute'
+import { profileOf, type RouteControl, routeFigures, routeGap } from './useRoute'
 
 const STAGE: Record<RouteJob['stage'], string> = { roads: 'Loading roads', computing: 'Computing the route' }
 
@@ -182,7 +182,7 @@ export const RouteBar: React.FC<Props> = ({ route, guide, onBack, here, onChange
                 <span className='row'>
                     <Button
                         icon='refresh'
-                        onClick={route.retry}
+                        onClick={guide.retry}
                     >
                         Try again
                     </Button>
@@ -203,6 +203,7 @@ export const RouteBar: React.FC<Props> = ({ route, guide, onBack, here, onChange
     }
     const { guided } = guide
     const off = guided?.state === 'off' && !guide.lost
+    const gap = routeGap(active)
     const to = (
         <span
             className='route-to'
@@ -220,8 +221,13 @@ export const RouteBar: React.FC<Props> = ({ route, guide, onBack, here, onChange
             <span className='drawbar-figures'>
                 {guide.arrived ? (
                     <>
-                        <strong role='status'>Arrived</strong>
-                        <span className='route-to'>{active.label}</span>
+                        <strong role='status'>{gap ? 'End of the road' : 'Arrived'}</strong>
+                        {gap && (
+                            <span>
+                                {formatMeters(gap.metres)} {formatBearing(gap.bearing)}
+                            </span>
+                        )}
+                        {gap ? to : <span className='route-to'>{active.label}</span>}
                     </>
                 ) : guide.on ? (
                     <>
@@ -246,6 +252,7 @@ export const RouteBar: React.FC<Props> = ({ route, guide, onBack, here, onChange
                         {active.ascend_m !== null && (
                             <span title='Climb: all the way up along the route'>climb {Math.round(active.ascend_m).toLocaleString()} m</span>
                         )}
+                        {gap && <span title='No road leads further: the dashed line is straight to the place'>then {formatMeters(gap.metres)} without a road</span>}
                         {to}
                         <button
                             type='button'

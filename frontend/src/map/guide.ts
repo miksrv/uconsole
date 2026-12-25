@@ -38,6 +38,8 @@ const NEAR_ENOUGH = 100
 export const spotOn = (line: Line, [lon, lat]: LngLat, last?: number): Spot | undefined => {
     const ky = 111195
     const kx = ky * Math.cos((lat * Math.PI) / 180)
+    // a round trip: its end lies beside its start, the way there must not be taken for the way back
+    const loop = distance(line.coords[0], line.coords[line.coords.length - 1]) < NEAR_ENOUGH
     const search = (from: number, to: number, cost: (off: number, along: number) => number): Spot | undefined => {
         let best: Spot | undefined
         let least = Infinity
@@ -61,11 +63,17 @@ export const spotOn = (line: Line, [lon, lat]: LngLat, last?: number): Spot | un
         return best
     }
     if (last !== undefined) {
-        const near = search(last - BEHIND, last + AHEAD, (off, along) => off + (along < last ? 0.2 * (last - along) : 0.02 * (along - last)))
+        const near = search(last - BEHIND, last + (loop ? Math.min(AHEAD, line.length / 2) : AHEAD), (off, along) => off + (along < last ? 0.2 * (last - along) : 0.02 * (along - last)))
         if (near && near.off <= NEAR_ENOUGH) {
             return near
         }
     }
-    // a round trip starts where it ends: of equal spots the first
+    if (loop && last === undefined) {
+        const early = search(-1, line.length / 2, (off) => off)
+        if (early && early.off <= NEAR_ENOUGH) {
+            return early
+        }
+    }
+    // of equal spots the first
     return search(-1, Infinity, (off, along) => off + (along / (line.length || 1)) * 5)
 }

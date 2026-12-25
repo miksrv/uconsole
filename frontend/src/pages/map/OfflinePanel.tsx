@@ -158,6 +158,16 @@ export const OfflinePanel: React.FC<Props> = ({
     const tooMany = estimate?.tiles !== undefined && estimate.limit !== undefined && estimate.tiles > estimate.limit
     const defaultTitle = `${source ? source.title : 'Map'} ${new Date().toLocaleDateString()}`
 
+    /** The file name of a new map. Another area never replaces a stored one, only the same map downloaded again does. */
+    const fileFor = (name: string) => {
+        const base = slug(name)
+        let file = base
+        for (let n = 2; regions.some((r) => r.name === file && !((r.title ?? r.name) === name && sameBox(r.bbox, box!))); n++) {
+            file = `${base}-${n}`
+        }
+        return file
+    }
+
     const download = () =>
         run('download', async () => {
             const name = title.trim() || defaultTitle
@@ -165,7 +175,7 @@ export const OfflinePanel: React.FC<Props> = ({
                 const job = await api.tiles.download({ source: source.id, bbox: box!, maxzoom: zoom, title: name, terrain })
                 setMine({ raster: job.started })
             } else {
-                const job = await api.maps.download({ name: slug(name), title: name, bbox: box!, maxzoom: zoom })
+                const job = await api.maps.download({ name: fileFor(name), title: name, bbox: box!, maxzoom: zoom })
                 // the vector map comes from its own job; the heights go the raster way at the same time
                 const heights = terrain ? await api.tiles.download({ source: 'terrain', bbox: box!, maxzoom: zoom, title: name }) : undefined
                 setMine({ vector: job.started, raster: heights?.started })
@@ -408,12 +418,21 @@ export const OfflinePanel: React.FC<Props> = ({
                             <Button
                                 size='sm'
                                 onClick={() =>
-                                    void change('cancel', () =>
-                                        Promise.all([
+                                    void change('cancel', async () => {
+                                        await Promise.all([
                                             vectorJob?.state === 'running' && api.maps.cancel(),
                                             together && rasterJob.state === 'running' && api.tiles.cancel()
                                         ])
-                                    )
+                                        if (together) {
+                                            // the heights that came down belong to a map that will not be there
+                                            const stored = (await api.tiles.list()).areas
+                                            await dropHeights(
+                                                stored.filter(
+                                                    (a) => a.source === 'terrain' && a.title === rasterJob.title && a.time >= rasterJob.started
+                                                )
+                                            )
+                                        }
+                                    })
                                 }
                             >
                                 Cancel

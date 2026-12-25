@@ -7,7 +7,7 @@ import { api, type HubRoute, type RouteProfile, type RouteRequest, type RouteSum
 import { formatDuration, formatMeters } from '../../lib/format'
 import { routeHref, type RouteTarget } from '../../lib/route'
 import { usePoll } from '../../lib/usePoll'
-import type { LngLat } from '../../map/geo'
+import { bearing, distance, type LngLat } from '../../map/geo'
 
 export const PROFILES: { value: RouteProfile; label: string; icon: IconName }[] = [
     { value: 'foot', label: 'On foot', icon: 'foot' },
@@ -23,6 +23,13 @@ export const routeFigures = (route: RouteSummary): string => `${formatMeters(rou
 /** "2 h 30 min · climb 475 m" */
 export const timeAndClimb = ({ time_s, ascend_m }: { time_s: number; ascend_m: number }): string =>
     `${formatDuration(time_s)} · climb ${ascend_m.toLocaleString()} m`
+
+/** What is left from the end of the line to the place itself, where no road leads; none when it is next to it. */
+export const routeGap = ({ coords, to }: HubRoute): { metres: number; bearing: number } | undefined => {
+    const end = coords[coords.length - 1]
+    const metres = end ? distance(end, to) : 0
+    return metres >= 100 ? { metres, bearing: bearing(end, to) } : undefined
+}
 
 type Start = (target: RouteTarget, profile: RouteProfile) => void
 
@@ -97,6 +104,7 @@ export const useRoute = (onReady: (route: HubRoute) => void) => {
             return answer
         } catch (e) {
             toast((e as Error).message, 'error')
+            void refresh() // what is shown may be old: another window ended it
             return undefined
         }
     }
@@ -127,7 +135,9 @@ export const useRoute = (onReady: (route: HubRoute) => void) => {
         cancel: () => act(api.route.cancel),
         retry: () => {
             // after a reload only what the hub keeps of the job is known: it starts from the GPS position again
-            const again = last.current ?? (job && { to: job.to, label: job.label, profile: job.profile })
+            // (or one that another window asked for)
+            const mine = last.current && (!job || (last.current.to.join() === job.to.join() && last.current.profile === job.profile))
+            const again = mine ? last.current : job && { to: job.to, label: job.label, profile: job.profile }
             if (again) {
                 void start(again)
             }
