@@ -81,6 +81,8 @@ def area_label(code: str) -> str:
     """`006001` -> "Alameda County, CA"; the first digit is a part of the county (0 = all of it)."""
     part, state, county = code[0], code[1:3], code[3:]
     state_name = STATES.get(state, f'state {state}')
+    if state + county == '00000':
+        return 'all of the United States'
     if county == '000':
         return f"{PARTS.get(part, '')}all of {state_name}"
     name = _counties().get(state + county)

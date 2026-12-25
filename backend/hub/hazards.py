@@ -195,8 +195,12 @@ def _nws_items(data: dict) -> list[dict]:
         geocode = p.get('geocode') or {}
         codes = [c for c in ((p.get('eventCode') or {}).get('SAME') or []) if c != 'NWS']
         geometry = feature.get('geometry')
+        # the same through the updates of an alert, so that links to it and a closed banner hold
+        ident = hashlib.sha1('|'.join([key, *zones]).encode()).hexdigest()[:12]
+        if any(i['id'] == ident for i in items):
+            ident = hashlib.sha1(p['id'].encode()).hexdigest()[:12]
         items.append({
-            'id': hashlib.sha1(p['id'].encode()).hexdigest()[:12],
+            'id': ident,
             'key': key,
             'event': p['event'],
             'severity': p.get('severity') or 'Unknown',
@@ -332,7 +336,7 @@ def _alert_shape(alert: dict) -> dict | None:
 
 
 def _in_same(codes: list[str], fips: str | None) -> bool:
-    return bool(fips) and any(code[1:] == fips or (code[1:3] == fips[:2] and code[3:] == '000') for code in codes)
+    return bool(fips) and any(code[1:] in (fips, '00000') or (code[1:3] == fips[:2] and code[3:] == '000') for code in codes)
 
 
 def _alert_near(alert: dict, where: dict) -> bool | None:
@@ -448,6 +452,15 @@ def evaluate() -> None:
 
     # weather alerts. One event often comes as several messages (one per period or group of zones): told once a round
     nws = _load('nws')['items']
+    # an alert without a number of its own (no VTEC) comes back under the same key next time: once it is over
+    # it is forgotten, or the next one would be silent
+    current = {a['key'] for a in nws if not a.get('until') or a['until'] >= now}
+    if _load('nws')['time'] is not None:
+        over = [k for k, t in record['nws'].items()
+                if '.' not in k and k not in current and t.get('time', 0) < now - RADIO_SAME_SECONDS]
+        for key in over:
+            del record['nws'][key]
+            changed = True
     said: set[tuple] = set()
     for alert in nws:
         if alert.get('until') and alert['until'] < now:
@@ -460,18 +473,21 @@ def evaluate() -> None:
         until = f"until {_clock(alert['until'])}" if alert.get('until') else None
         text = ' · '.join(p for p in (until, alert['areas'] if len(alert['areas']) <= 160 else alert['areas'][:159] + '…') if p)
         before = record['nws'].get(alert['key'])
+        news_key = f"{alert['key']}@{int(now)}"
         if inside:
-            near.append({'id': f"a-{alert['id']}", 'kind': 'alert', 'level': level, 'title': alert['event'], 'text': alert.get('sender') or '',
-                         'time': alert.get('sent'), 'until': alert.get('until'), 'link': link, 'code': alert.get('code')})
-            if not before or not before.get('near'):
+            graver = bool(before and before.get('near') and level == 'alert' and before.get('level', level) != 'alert')
+            if not before or not before.get('near') or graver:
                 if (alert['event'], True) not in said:
-                    _announce('alert', alert['key'], level, True, alert['event'], text, link, quiet=_radio_heard(alert))
+                    _announce('alert', news_key, level, True, alert['event'], text, link, quiet=_radio_heard(alert))
                 said.add((alert['event'], True))
-                record['nws'][alert['key']] = {'time': now, 'near': True, 'code': alert.get('code'), 'same': alert['same']}
+                before = record['nws'][alert['key']] = {'time': now, 'near': True, 'level': level, 'code': alert.get('code'),
+                                                        'same': alert['same']}
                 changed = True
+            near.append({'since': int(before['time']), 'id': f"a-{alert['id']}", 'kind': 'alert', 'level': level, 'title': alert['event'], 'text': alert.get('sender') or '',
+                         'time': alert.get('sent'), 'until': alert.get('until'), 'link': link, 'code': alert.get('code')})
         elif not before:
             if alert['severity'] == 'Extreme' and (alert.get('sent') or 0) > now - ALERT_NEWS_SECONDS and (alert['event'], False) not in said:
-                _announce('alert', alert['key'], 'notice', False, alert['event'], text, link)
+                _announce('alert', news_key, 'notice', False, alert['event'], text, link)
                 said.add((alert['event'], False))
             record['nws'][alert['key']] = {'time': now, 'near': False, 'code': alert.get('code')}
             changed = True
@@ -502,13 +518,16 @@ def evaluate() -> None:
                          'time': quake['time'], 'until': quake['time'] + QUAKE_BANNER_SECONDS, 'link': link})
         if quake['id'] in record['quakes']:
             continue
+        old, far = quake['time'] < now - QUAKE_NEWS_SECONDS, quake['mag'] >= max(QUAKE_FAR_MAGNITUDE, cfg['quakeMagnitude'])
+        if not (old or close or far):
+            continue   # too small to tell: the first figures are often revised upwards
         record['quakes'][quake['id']] = {'time': now}
         changed = True
-        if quake['time'] < now - QUAKE_NEWS_SECONDS:
+        if old:
             continue
         if close:
             _announce('quake', quake['id'], _quake_level(quake, km), True, title, text, link)
-        elif quake['mag'] >= max(QUAKE_FAR_MAGNITUDE, cfg['quakeMagnitude']):
+        else:
             _announce('quake', quake['id'], 'notice', False, title, text, link)
 
     # wildfires: told when one grows past a size (near: FIRE_NEAR_ACRES within fireKm; far: FIRE_FAR_ACRES)

@@ -13,6 +13,7 @@ what it stored.
 
 import io
 import logging
+import math
 import re
 import struct
 import time
@@ -164,6 +165,7 @@ def same_geometry(code: str) -> dict | None:
     return found['geometry'] if found else None
 
 
+SHORE_KM = 10  # a point outside every county, but this close to one, counts as in it
 _located: dict[tuple[float, float], str | None] = {}
 
 
@@ -183,11 +185,40 @@ def locate(lat: float, lon: float) -> str | None:
                 break
         if found:
             break
+    found = found or _nearest(lat, lon)
     if len(_located) > 200:
         _located.clear()
     if counties_ready():
         _located[key] = found
     return found
+
+
+def _edge_km(geometry: dict, lon: float, lat: float) -> float:
+    """From a point to the nearest edge of the shape, flat: for a few kilometres."""
+    kx, ky = 111.32 * math.cos(math.radians(lat)), 110.57
+    best = math.inf
+    for polygon in _polygons(geometry):
+        for ring in polygon:
+            points = [((x - lon) * kx, (y - lat) * ky) for x, y in ring]
+            for (ax, ay), (bx, by) in zip(points, points[1:]):
+                dx, dy = bx - ax, by - ay
+                length = dx * dx + dy * dy
+                t = max(0.0, min(1.0, -(ax * dx + ay * dy) / length)) if length else 0.0
+                best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best
+
+
+def _nearest(lat: float, lon: float) -> str | None:
+    """The county whose edge is close: the simplified shapes leave out piers, bays and strips of the coast."""
+    pad, best = 0.15, (SHORE_KM, None)
+    for fips, box in _index().get('states', {}).items():
+        if not (box[0] - pad <= lon <= box[2] + pad and box[1] - pad <= lat <= box[3] + pad):
+            continue
+        for code, c in _state(fips).items():
+            b = c['bbox']
+            if b[0] - pad <= lon <= b[2] + pad and b[1] - pad <= lat <= b[3] + pad:
+                best = min(best, (_edge_km(c['geometry'], lon, lat), code), key=lambda x: x[0])
+    return best[1]
 
 
 def _read_dbf(raw: bytes) -> list[dict]:
