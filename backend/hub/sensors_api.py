@@ -33,7 +33,13 @@ def _db():
                 _conn = sensorsdb.connect()
             except sqlite3.Error as e:
                 raise HTTPException(status_code=503, detail=f'Sensors database unavailable: {e}')
-        yield _conn
+        try:
+            yield _conn
+        except BaseException:
+            # a write that failed (the daemon held the file) would leave its transaction open: old data and
+            # "database is locked" until the hub restarts
+            _conn.rollback()
+            raise
 
 
 def _device(row: sqlite3.Row) -> dict:

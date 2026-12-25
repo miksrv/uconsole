@@ -90,7 +90,10 @@ def _asked_words(text: str) -> list[str]:
 def _is_spot(text: str) -> bool:
     """Coordinates in any of the hub's formats. They are for the page to read, and are never sent out: they may be the
     user's own."""
-    return bool('°' in text or re.search(r'\d\.\d{3,}\D+\d+\.\d{3,}', text) or re.search(r'(?i)\b\d{1,2}\s?[c-x]\s+\d{5,7}\D+\d{5,8}\b', text))
+    # half typed ("37.7749, -122.") counts too: the page asks at every pause. No address has a number with three decimals
+    if re.search(r'\d[.,]\d{3,}', text) or (re.fullmatch(r'(?i)[\s\d.,;:()+\-−\'"’”′″nsew]+', text) and len(re.findall(r'\d+(?:\.\d*)?', text)) > 1):
+        return True
+    return bool('°' in text or re.search(r'(?i)\b\d{1,2}\s?[c-x]\s+\d{5,7}\D+\d{5,8}\b', text))
 
 
 def _plain(words: list[str]) -> list[str]:
@@ -490,10 +493,11 @@ def _stale() -> list[tuple]:
     """(map, index) of the stored maps whose index is missing or old; the index of a deleted map goes away."""
     INDEX_DIR.mkdir(exist_ok=True)
     sources = {path.stem: path for path in maps.MAPS_DIR.glob('*.pmtiles')}
-    for index in INDEX_DIR.glob('*.db'):
-        if index.stem not in sources:
-            index.unlink(missing_ok=True)
-            index.with_suffix('.failed').unlink(missing_ok=True)
+    # also what a build cut off left behind
+    for pattern in ('.db', '.db.part', '.failed'):
+        for path in INDEX_DIR.glob(f'*{pattern}'):
+            if path.name.removesuffix(pattern) not in sources:
+                path.unlink(missing_ok=True)
     return [(path, INDEX_DIR / f'{name}.db') for name, path in sorted(sources.items()) if not _fits(path, INDEX_DIR / f'{name}.db')]
 
 
