@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 1.0.2
+
+### Patch Changes
+
+- The sidebar shows the version of the hub next to the connection dot, a click opens the project on GitHub
+- The battery line at the bottom of the menu is no longer cut off on small phones
+
 ## 1.0.1
 
 ### Patch Changes
