@@ -5,9 +5,11 @@ GPX (waypoints, routes, tracks), GeoJSON and KML in; GPX and GeoJSON out. Everyt
 """
 
 import json
+import math
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -53,6 +55,12 @@ def db() -> sqlite3.Connection:
         for column in ('icon', 'route'):
             if column not in there:
                 _db.execute(f"ALTER TABLE features ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+        # since 2026-12-24: the address of a point (search.py). NULL: not known yet, empty: there is none.
+        # `located`: it came from the internet and is not asked for again; 0: a guess of the stored maps, or nothing yet
+        if 'address' not in there:
+            _db.execute('ALTER TABLE features ADD COLUMN address TEXT')
+        if 'located' not in there:
+            _db.execute('ALTER TABLE features ADD COLUMN located INTEGER NOT NULL DEFAULT 0')
     return _db
 
 
@@ -65,7 +73,7 @@ def _position(value) -> list[float]:
         raise FeatureError('Coordinates out of range')
     # 7 decimals is about a centimetre; a third value (height) is kept when it is a number
     position = [round(lon, 7), round(lat, 7)]
-    if len(value) > 2 and isinstance(value[2], (int, float)):
+    if len(value) > 2 and isinstance(value[2], (int, float)) and math.isfinite(value[2]):
         position.append(round(float(value[2]), 1))
     return position
 
@@ -84,6 +92,8 @@ def clean_geometry(kind: str, geometry: dict) -> dict:
         if not 2 <= len(line) <= MAX_VERTICES:
             raise FeatureError('A route needs at least two points')
         return {'type': 'LineString', 'coordinates': line}
+    if coordinates and not isinstance(coordinates[0], list):
+        raise FeatureError('Bad coordinates')
     ring = [_position(p) for p in (coordinates[0] if coordinates else [])]
     if ring and ring[0][:2] != ring[-1][:2]:
         ring.append(ring[0])
@@ -101,8 +111,15 @@ def clean_route(route) -> dict | None:
     """What the hub computed for a route besides its line: the way to go, seconds, metres up. None for a drawn one."""
     try:
         if route['profile'] in ('foot', 'bike', 'car') and float(route['time_s']) > 0:
-            return {'profile': route['profile'], 'time_s': round(float(route['time_s'])),
+            kept = {'profile': route['profile'], 'time_s': round(float(route['time_s'])),
                     'ascend_m': round(float(route['ascend_m']))}
+            # where it was asked to start and to lead: the line ends on the nearest road, maybe short of it
+            for end in ('from', 'to'):
+                if route.get(end):
+                    lon, lat = (float(v) for v in route[end])
+                    if abs(lon) <= 180 and abs(lat) <= 90:
+                        kept[end] = [round(lon, 6), round(lat, 6)]
+            return kept
     except (TypeError, KeyError, ValueError, OverflowError):
         pass
     return None
@@ -111,7 +128,7 @@ def clean_route(route) -> dict | None:
 def _feature(row: sqlite3.Row) -> dict:
     return {'type': 'Feature', 'id': row['id'], 'geometry': json.loads(row['geometry']),
             'properties': {'id': row['id'], 'kind': row['kind'], 'name': row['name'], 'note': row['note'],
-                           'color': row['color'], 'icon': row['icon'],
+                           'color': row['color'], 'icon': row['icon'], 'address': row['address'],
                            'route': json.loads(row['route']) if row['route'] else None, 'created': row['created'], 'updated': row['updated']}}
 
 
@@ -133,6 +150,24 @@ def existing(ids: set[int]) -> set[int]:
     return {row['id'] for row in db().execute(f'SELECT id FROM features WHERE id IN ({marks})', list(ids))}
 
 
+# told when a point came or moved: search.py looks for its address
+point_changed: Callable[[], None] = lambda: None
+
+
+def without_address(guessed: bool = True) -> list[dict]:
+    """The points whose address is not known for sure, the latest first: {id, geometry, at, created}.
+    `guessed=False`: only those with no guess of the stored maps either."""
+    rows = db().execute(f"""SELECT id, geometry, created FROM features WHERE kind = 'point' AND NOT located
+                             {'' if guessed else 'AND address IS NULL'} ORDER BY id DESC""").fetchall()
+    return [{**dict(r), 'at': json.loads(r['geometry'])['coordinates'][:2]} for r in rows]
+
+
+def set_address(point: dict, address: str, located: bool) -> None:
+    """Unless the point was moved in the meantime. It is not an edit of the user: `updated` stays."""
+    db().execute('UPDATE features SET address = ?, located = ? WHERE id = ? AND geometry = ?',
+                 (address, int(located), point['id'], point['geometry']))
+
+
 def create(kind: str, name: str, geometry: dict, note: str = '', color: str = '', icon: str = '',
            route: dict | None = None) -> dict:
     geometry = clean_geometry(kind, geometry)
@@ -143,6 +178,8 @@ def create(kind: str, name: str, geometry: dict, note: str = '', color: str = ''
         (kind, name.strip()[:80] or kind.capitalize(), note.strip()[:2000], color[:20], clean_icon(icon),
          json.dumps(route) if route else '', json.dumps(geometry), now, now)
     ).lastrowid
+    if kind == 'point':
+        point_changed()
     return get(feature_id)
 
 
@@ -163,6 +200,9 @@ def update(feature_id: int, name: str | None = None, note: str | None = None, co
          # another line: the figures were for the old one
          json.dumps(props['route']) if props['route'] and geometry is None else '',
          json.dumps(geometry if geometry is not None else current['geometry']), time.time(), feature_id))
+    if props['kind'] == 'point' and geometry is not None and geometry != current['geometry']:
+        db().execute('UPDATE features SET address = NULL, located = 0 WHERE id = ?', (feature_id,))
+        point_changed()
     return get(feature_id)
 
 

@@ -19,8 +19,9 @@ from websockets.exceptions import WebSocketException
 
 from . import (adsb_api, sensors_api, sondes_api, sondes_status, alerts, audio, auth, cache, config, console_api, display, dongle, gps, hazards, hazards_api, health, hotspot, journal, llm,
                location, maps, maps_api,
-               mesh_api, power, proc, routes_api, routing, sdr_config, services, system, trackrec)
+               mesh_api, power, proc, routes_api, routing, sdr_config, search, search_api, services, system, trackrec)
 from .metrics import RANGES, metrics
+from .state import read_json
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s: %(message)s')
 logging.getLogger('httpx').setLevel(logging.WARNING)  # a line per tile or feed request buried the hub's own log
@@ -45,11 +46,12 @@ async def lifespan(_app: FastAPI):
     follower.on_receiver_moved = _apply_location
     # the journal first: "Started" (and how the last boot ended) comes before what the restore does
     await asyncio.to_thread(journal.hub_started)
+    power.after_boot()
     watcher = journal.Watcher(_service_states)
     tasks = [asyncio.create_task(_kept(name, run)) for name, run in (
         ('power', power.monitor.run), ('gps', follower.run), ('metrics', metrics.run), ('journal', watcher.run),
         ('track extras', trackrec.collectors.run), ('hazards', hazards.runner.run), ('dongle watch', _watch_dongle),
-        ('roads', maps.keep_roads))]
+        ('roads', maps.keep_roads), ('search index', search.keep_indexes), ('addresses', search.keep_addresses))]
     # once per boot: start what ran before the reboot (Meshtastic, ADS-B...)
     tasks.append(asyncio.create_task(_restore_services()))
     # the services that use the position start now: the position bus gets a fresh fix if the sky allows
@@ -97,6 +99,7 @@ app.include_router(hazards_api.router)
 app.include_router(maps_api.router)
 app.include_router(mesh_api.router)
 app.include_router(routes_api.router)
+app.include_router(search_api.router)
 SERVICES = services.load_services()
 journal.service_pages.update({s.id: s.url[1:] for s in SERVICES.values() if s.url and s.url.startswith('/#/')})
 _control_lock = services.control_lock
@@ -167,11 +170,15 @@ def _host(request: Request) -> str:
     return host.rsplit(':', 1)[0] if host.count(':') == 1 else host
 
 
+_login_lock = asyncio.Lock()
+
+
 @app.post('/api/login')
 async def login(body: LoginBody, response: Response):
-    if not auth.verify_password(body.password):
-        await asyncio.sleep(1)  # slow down guessing
-        raise HTTPException(status_code=401, detail='Wrong password')
+    async with _login_lock:  # one at a time: many guesses at once are no faster than one by one
+        if not await asyncio.to_thread(auth.verify_password, body.password):
+            await asyncio.sleep(1)  # slow down guessing
+            raise HTTPException(status_code=401, detail='Wrong password')
     response.set_cookie(
         config.SESSION_COOKIE, auth.make_token(),
         max_age=config.SESSION_DAYS * 86400, httponly=True, samesite='lax',
@@ -230,7 +237,7 @@ async def _probe_dongle() -> None:
         return
     states = await services.states(SERVICES)
     users = [s for s in SERVICES.values() if 'rtlsdr' in s.uses
-             and services.overall_state([states[u] for u in s.units]) != 'stopped']
+             and services.in_use(s, states)]
     if any(not s.fallback for s in users):
         return  # ADS-B, the Receiver, Sensors or a survey listen: they are not interrupted
     if users and age is not None and age < DONGLE_PROBE_PAUSING and last['state'] != 'deaf':
@@ -444,7 +451,7 @@ async def _sdr_daemon():
     would stay off until reloaded."""
     while True:
         try:
-            return await unix_connect(config.SDR_SOCKET, max_size=65536, compression=None)
+            return await unix_connect(config.SDR_SOCKET, max_size=1 << 20, compression=None)
         except (OSError, WebSocketException):
             if time.monotonic() - _sdr_started > SDR_START_WAIT:
                 raise
@@ -508,6 +515,12 @@ async def _sdr_off_close() -> None:
 _RECORDING_NAME = re.compile(r'^(\d{8})-(\d{6})_(\d+)_([a-z]+)\.(wav|sigmf-data)$')
 
 
+def _recorded_now() -> str | None:
+    """The file the receiver records into. Behind a closed squelch it does not grow for minutes: its age says nothing."""
+    now = read_json(config.SDR_RECORDING_NOW)
+    return now['name'] if isinstance(now, dict) and Path(f"/proc/{now.get('pid')}").exists() else None
+
+
 def _recording(name: str) -> Path:
     if not _RECORDING_NAME.match(name):
         raise HTTPException(status_code=404, detail='No such recording')
@@ -521,6 +534,7 @@ def _sigmf_meta(data: Path) -> Path:
 @app.get('/api/sdr/recordings', dependencies=[Depends(auth.require_auth)])
 def sdr_recordings():
     items = []
+    now = _recorded_now()
     try:
         files = sorted(config.SDR_RECORDINGS.iterdir(), reverse=True)
     except OSError:
@@ -542,7 +556,7 @@ def sdr_recordings():
             # 16-bit mono after a 44-byte header
             'seconds': max(size - 44, 0) / 2 / 32000,
             # still growing: the receiver records into it (the page does not offer to play or delete it)
-            'writing': time.time() - st.st_mtime < 5,
+            'writing': path.name == now or time.time() - st.st_mtime < 5,
         }
         if item['kind'] == 'iq':
             try:
@@ -605,6 +619,8 @@ def sdr_recording(name: str):
 @app.delete('/api/sdr/recordings/{name}', dependencies=[Depends(auth.require_auth)])
 def sdr_delete_recording(name: str):
     path = _recording(name)
+    if name == _recorded_now():
+        raise HTTPException(status_code=409, detail='The receiver records into this file: stop the recording first')
     path.unlink(missing_ok=True)
     if path.suffix == '.sigmf-data':
         _sigmf_meta(path).unlink(missing_ok=True)
@@ -727,7 +743,7 @@ async def scan_noaa_channels():
     async with _control_lock:
         states = await services.unit_states(services.all_units(SERVICES))
         busy = [s.name for s in SERVICES.values() if 'rtlsdr' in s.uses and s.id != 'noaa'
-                and services.overall_state([states[u] for u in s.units]) != 'stopped']
+                and services.in_use(s, states)]
         if busy:
             raise HTTPException(status_code=409, detail=f'SDR dongle is in use by {", ".join(busy)}')
         was_running = await services.pause(noaa)
@@ -748,11 +764,9 @@ async def alerts_scan() -> dict:
     await asyncio.sleep(SCAN_SECONDS)
     if proc.returncode is None:
         proc.send_signal(signal.SIGINT)
-    try:
-        await asyncio.wait_for(proc.wait(), 10)
-    except TimeoutError:
-        proc.kill()
-        await proc.wait()
+    if not await dongle.leave(proc):
+        collect.cancel()
+        raise HTTPException(status_code=503, detail='The SDR dongle does not answer')
     out = await collect
     bins: dict[float, list[float]] = {}
     for line in out.decode().splitlines():
