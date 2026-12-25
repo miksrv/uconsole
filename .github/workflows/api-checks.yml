@@ -10,14 +10,9 @@ on:
       - 'widget/**'
       - 'docs/print/**'
       - '.github/workflows/api-checks.yml'
+  # no path filter here: main asks for these checks on every pull request, a skipped one would block it forever
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - 'backend/**'
-      - 'deploy/**'
-      - 'widget/**'
-      - 'docs/print/**'
-      - '.github/workflows/api-checks.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
