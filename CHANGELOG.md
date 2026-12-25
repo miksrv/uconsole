@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 1.0.1
+
+### Patch Changes
+
+- Dependabot no longer offers numpy 2.5 and newer: they need Python 3.12, the uConsole has 3.11
+
 ## 1.0.0
 
 The first release: the uConsole as an offline field computer with one web interface.
