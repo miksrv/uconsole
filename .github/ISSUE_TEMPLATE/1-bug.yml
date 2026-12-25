@@ -1,0 +1,63 @@
+name: Bug Report
+description: Something does not work as it should.
+title: "[Bug]: "
+labels: ["bug"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report! Before you attach screenshots or logs, please check that they do not show your location, chats or keys.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: section
+    attributes:
+      label: Section
+      options:
+        - Overview, power, network, settings
+        - Map, search, routes, tracks, GPS
+        - Mesh
+        - ADS-B
+        - SDR
+        - Sensors
+        - Sondes
+        - NOAA, hazards
+        - Local AI
+        - Desktop widget
+        - Installation
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release or the commit you installed.
+      placeholder: 1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and system
+      placeholder: uConsole CM4, HackerGadgets board, Raspberry Pi OS Bookworm
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: For example from `journalctl -u uconsole-hub -n 50`.
+      render: text
+    validations:
+      required: false
