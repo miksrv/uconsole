@@ -35,6 +35,13 @@ SETTINGS_FILE = STATE_DIR / 'sondes.json'
 SITES_FILE = PACKAGE_DIR / 'data' / 'sonde_sites.json'   # comes with the hub
 SITES_UPDATED = STATE_DIR / 'sonde_sites.json'           # brought up to date from the Settings (written by the hub)
 SITES_URL = 'https://api.v2.sondehub.org/sites'
+# the list is SondeHub's, under its own licence: these lines go with every copy of it (data/README.md)
+SITES_CREDIT = {
+    'source': f'SondeHub launch sites, {SITES_URL}',
+    'attribution': 'Launch sites by SondeHub and its contributors, https://sondehub.org',
+    'license': 'CC BY-SA 2.0, https://creativecommons.org/licenses/by-sa/2.0/',
+    'changes': 'Shortened: only the fields the hub uses, coordinates rounded to 4 decimals',
+}
 SITES_MIN = 300            # an answer with fewer sites is not the list
 
 MIN_FREQ, MAX_FREQ = 400_000_000, 406_000_000  # the meteorological aids band
@@ -239,7 +246,7 @@ def save_sites(raw: dict) -> dict:
     found = compact_sites(raw) if isinstance(raw, dict) else []
     if len(found) < SITES_MIN:
         raise ValueError(f'SondeHub answered with {len(found)} launch sites: not the list, the old one is kept')
-    write_json(SITES_UPDATED, {'source': f'SondeHub launch sites, {SITES_URL}', 'updated': int(time.time()), 'sites': found})
+    write_json(SITES_UPDATED, {**SITES_CREDIT, 'updated': int(time.time()), 'sites': found})
     return sites_info()
 
 

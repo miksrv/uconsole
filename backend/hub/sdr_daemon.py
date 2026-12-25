@@ -194,14 +194,16 @@ class Receiver(Settings):
     def _start_recording(self, kind: str) -> None:
         if self.recording:
             return
+        self.error = None
         RECORDINGS.mkdir(exist_ok=True)
         if shutil.disk_usage(RECORDINGS).free < (IQ_MIN_FREE if kind == 'iq' else RECORD_MIN_FREE):
-            self.error = 'Not enough free space to record'
+            self.error, self.error_at = 'Not enough free space to record', time.time()
             return
         c = self.config
         if kind == 'iq':
             self._iq = IqWriter(RECORDINGS / f'{time.strftime("%Y%m%d-%H%M%S")}_{c["center"]}_iq', c)
             self.recording = {'name': self._iq.data.name, 'kind': 'iq', 'since': time.time(), 'seconds': 0.0, 'bytes': 0}
+            self._tell_recording()
             self._update_wanted()
             return
         name = f'{time.strftime("%Y%m%d-%H%M%S")}_{c["freq"]}_{c["mode"]}.wav'
@@ -210,11 +212,17 @@ class Receiver(Settings):
         self._wave.setsampwidth(2)
         self._wave.setframerate(dsp.AUDIO_RATE)
         self.recording = {'name': name, 'kind': 'audio', 'since': time.time(), 'seconds': 0.0}
+        self._tell_recording()
         self._update_wanted()
+
+    def _tell_recording(self) -> None:
+        """For the hub's list of recordings: which file is not finished."""
+        write_json(config.SDR_RECORDING_NOW, {'name': self.recording['name'], 'pid': os.getpid()})
 
     def _stop_recording(self) -> None:
         if not self.recording:
             return
+        config.SDR_RECORDING_NOW.unlink(missing_ok=True)
         if self._iq:
             self._iq.finish()
             if self.stopping:
@@ -308,6 +316,7 @@ class Receiver(Settings):
         idle_since = None
         blocks, busy, since = 0, 0.0, time.monotonic()
         self.streaming = True
+        self.error = None
         self.on_change()
         log.info('streaming %.3f Msps around %.4f MHz', rate / 1e6, c['center'] / 1e6)
         while not self.stopping:
@@ -380,6 +389,7 @@ class Receiver(Settings):
             # look at the disk once a minute of audio
             if not full and int(before / 60) != int(self.recording['seconds'] / 60):
                 full = shutil.disk_usage(RECORDINGS).free < RECORD_MIN_FREE
+                self._wave.writeframes(b'')  # the length in the header: what a power cut leaves can be played
             if full:
                 self._stop_recording()
         if full or int(before) != int(before + len(pcm) / 2 / dsp.AUDIO_RATE):

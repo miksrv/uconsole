@@ -60,6 +60,7 @@ class Settings:
         self.seq = 0
         self.streaming = False
         self.error: str | None = None
+        self.error_at = 0.0  # the same error again is news too
         self.load: dict | None = None  # {'cpu': % of one core, 'samples': % of the samples that arrived}
         self.recording: dict | None = None
         self._pending: list[tuple[int, int]] = []  # rtl_tcp commands
@@ -90,7 +91,7 @@ class Settings:
             'off': not self.live,
             'center': c['center'], 'rate': c['rate'], 'freq': c['freq'], 'mode': c['mode'], 'bw': c['bw'],
             'squelch': c['squelch'], 'gain': c['gain'], 'bookmarks': c['bookmarks'], 'seq': self.seq,
-            'streaming': self.streaming, 'error': self.error, 'load': self.load, 'recording': self.recording, 'scan': self.scan,
+            'streaming': self.streaming, 'error': self.error, 'errorAt': self.error_at, 'load': self.load, 'recording': self.recording, 'scan': self.scan,
             'decode': self._decode_state(),
             'modes': MODES, 'rates': list(SAMPLE_RATES), 'bins': WATERFALL_BINS,
             'audioRate': AUDIO_RATE, 'dbFloor': DB_FLOOR, 'dbStep': DB_STEP,

@@ -33,6 +33,7 @@ import collections
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import signal
@@ -231,6 +232,8 @@ class Samples:
         if now >= self.until:
             return
         try:
+            if self.file and not os.fstat(self.file.fileno()).st_nlink:
+                self.close()  # deleted on the page between two signals
             if self.file is None:
                 SAMPLES_DIR.mkdir(exist_ok=True)
                 if shutil.disk_usage(SAMPLES_DIR).free < SAMPLES_MIN_FREE:
@@ -407,13 +410,15 @@ class Session:
         self.guess = guess if guess in DECODERS else DEFAULT_MODEL
         self._start(self.guess)
 
-    def _start(self, model: str) -> None:
+    def _start(self, model: str) -> bool:
+        """False: its decoder runs already."""
         if any(DECODERS[m] == DECODERS[model] for m in self.decoders if m in DECODERS):
-            return  # M10 and M20 share one decoder
+            return False  # M10 and M20 share one decoder
         self.decoders[model] = Process(model, at_rate(DECODERS[model], self.rate), self.logger.line)
         if model in TWINS:
             # under the model's name: whichever of the two gives the frame, the model keeps the channel
             self.decoders[model + '+'] = Process(model, at_rate(TWINS[model], self.rate), self.logger.line)
+        return True
 
     def _detected(self, _name: str, text: str) -> None:
         match = _DETECTED.match(text)
@@ -462,8 +467,7 @@ class Session:
                 log.info('%.3f MHz: the detector names %s (%.2f)%s', self.freq / 1e6, model, score,
                          '' if model in DECODERS else ', no decoder for it')
             logger.status['detected'] = {'model': model, 'freq': self.freq, 'time': time.time(), 'decoder': model in DECODERS}
-            if model in DECODERS and model not in self.decoders:
-                self._start(model)
+            if model in DECODERS and model not in self.decoders and self._start(model):
                 more = DETECT_SECONDS
         # a decoder the detector asked for that gave nothing leaves; the first guess stays
         for model in [m for m, d in self.decoders.items()
