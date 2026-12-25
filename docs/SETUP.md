@@ -6,25 +6,31 @@ From a blank card to the working hub: the hub, the Meshtastic node, GPS, NOAA, t
 
 1. Write any Raspberry Pi OS **Bookworm** image made for the uConsole, for example Rex's image from the forum thread [Bookworm 6.12.y for the uConsole and DevTerm](https://forum.clockworkpi.com/t/bookworm-6-12-y-for-the-uconsole-and-devterm/15847). Check the checksum after downloading.
 2. On first boot:
-   - user `mik`;
+   - a user of your own (`<user>` below);
    - Wi-Fi;
-   - hostname `clockworkpi`: `sudo hostnamectl set-hostname clockworkpi`;
+   - a host name (`<host>` below): `sudo hostnamectl set-hostname <host>`;
    - SSH on: `sudo systemctl enable --now ssh`;
    - desktop auto login (Raspberry Pi Configuration > System > Auto login): the widget lives in the desktop session.
 
-## 2. Access from the Mac
+## 2. Access from your computer
 
 ```sh
-ssh-copy-id -i ~/.ssh/personal mik@clockworkpi.local
-ssh uconsole 'sudo -n true && echo sudo ok'
+ssh-copy-id <user>@<host>.local
+ssh <user>@<host>.local 'sudo -n true && echo sudo ok'
 ```
 
-`ssh uconsole` uses the alias in `~/.ssh/config` (host `10.10.0.180`; on another network use `clockworkpi.local`). After a new image the host key changes: `ssh-keygen -R 10.10.0.180` once.
+After a new image on the same device the host key changes: `ssh-keygen -R <host>.local` once.
 
 If `sudo ok` is not printed, allow sudo without a password:
 
 ```sh
-ssh -t uconsole 'echo "mik ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/010_mik-nopasswd'
+ssh -t <user>@<host>.local 'echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/010_nopasswd'
+```
+
+The scripts in `deploy/` take the address from `HOST`. Without it they use `uconsole`: an alias of that name in `~/.ssh/config` saves typing it.
+
+```sh
+export HOST=<user>@<host>.local
 ```
 
 ## 3. Deploy
@@ -33,13 +39,15 @@ ssh -t uconsole 'echo "mik ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/01
 deploy/deploy.sh
 ```
 
-On a new card it also installs what the hub needs: the Meshtastic repository, `meshtasticd` with the LoRa config of the HackerGadgets board (`deploy/meshtastic/config.yaml`), SPI1 for the LoRa radio (`dtoverlay=spi1-1cs` in `config.txt`, after a reboot), `gpsd` on `/dev/ttyS0` in read-only mode (`-b`: gpsd 3.22 otherwise switches the receiver to UBX and the position freezes), `rtl-sdr` with a blacklist that keeps the TV driver off the SDR dongle, `rtl-433` (Sensors), `multimon-ng`, the sonde decoders (Sondes: built from the sources of `github.com/rs1729/RS` into `/usr/local/lib/uconsole-hub/sonde`, needs internet once), the fonts. It prints the **new hub password** once: save it (change: `ssh -t uconsole sudo /opt/uconsole-hub/deploy/set-password.sh`).
+On a new card it also installs what the hub needs: the Meshtastic repository, `meshtasticd` with the LoRa config of the HackerGadgets board (`deploy/meshtastic/config.yaml`), SPI1 for the LoRa radio (`dtoverlay=spi1-1cs` in `config.txt`, after a reboot), `gpsd` on `/dev/ttyS0` in read-only mode (`-b`: gpsd 3.22 otherwise switches the receiver to UBX and the position freezes), `rtl-sdr` with a blacklist that keeps the TV driver off the SDR dongle, `rtl-433` (Sensors), `multimon-ng`, the sonde decoders (Sondes: built from the sources of `github.com/rs1729/RS` into `/usr/local/lib/uconsole-hub/sonde`, needs internet once), the fonts. It prints the **new hub password** once: save it (change: `ssh -t $HOST sudo /opt/uconsole-hub/deploy/set-password.sh`).
 
-Then reboot once: `ssh uconsole sudo reboot` (frees the serial port for the GPS, starts the widget and the background browser).
+Then reboot once: `ssh $HOST sudo reboot` (frees the serial port for the GPS, starts the widget and the background browser).
 
 ## 4. Meshtastic settings
 
-Restore the last backup (owner, channels with keys, all settings, the node's key pair):
+A new node: open Mesh > Settings in the hub, set the LoRa region (the radio is silent without it), a name and the channels.
+
+A node you had before: restore the last backup (owner, channels with keys, all settings, the node's key pair):
 
 ```sh
 deploy/mesh-restore.sh backups/meshtastic-<date>.yaml
@@ -51,12 +59,12 @@ Make a backup after changing the node settings:
 deploy/mesh-backup.sh
 ```
 
-Backups are in `backups/` on the Mac, out of git: they hold the private key and channel keys. Keep a copy off the Mac too.
+Backups are in `backups/` on your computer, out of git: they hold the private key and channel keys. Keep a second copy elsewhere.
 
 ## 5. Check
 
-- `http://clockworkpi.local` opens the hub, Overview shows the battery and services.
-- Mesh shows the node "Ember Station" and new messages arrive.
+- `http://<host>.local` opens the hub, Overview shows the battery and services.
+- Mesh shows your node and new messages arrive.
 - On the uConsole: the widget in the top right corner, the section icons on the desktop (Mesh, NOAA, ADS-B, SDR, Sensors, Local AI, Map, GPS, Journal) open their sections in under a second, the hub button on the top panel.
 - Overview > GPS card: set the location again if there is no GPS fix (it is not backed up). Track settings, Hazards from the internet (Settings) and the ADS-B databases (ADS-B > Settings) are set again too.
 - Maps: download the offline regions again if needed.

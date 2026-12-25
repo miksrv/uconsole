@@ -59,6 +59,11 @@ Backups of the edited files: `/root/hub-backup-20261213/`.
 
 - `uconsole-gauge-clamp` (script, service, timer) put on the device without a full deploy: the three files copied to `/opt/uconsole-hub/deploy/`, installed as `install.sh` does it. The next deploy does the same, nothing manual remains. It set the AXP221 counter from 6838 to 6699 mAh; checked over a reboot.
 
+## 2026-12-25
+
+- `uconsole-mesh-guard.service` (installed by `install.sh`, nothing manual): port 4403 of meshtasticd answers this device only. Before, anyone on the same network could read and change the node. A phone app or a CLI on another computer cannot connect over TCP any more; `systemctl stop uconsole-mesh-guard` opens the port until the next boot.
+- Python packages of the hub are pinned to exact versions in `backend/requirements.txt`; fastapi went from 0.168.1 to 0.168.5.
+
 ## OpenWebRX+ removal (2026-12-14)
 
 - OpenWebRX+ removed (the Receiver replaced it; user's decision): 81 packages purged, the 33 from its two apt repos except `redsea` (kept for RDS, with `libliquid1`) and the 50 that only it had pulled in (js8call, direwolf, codec2, wsjtx-data, perl libraries...). The list is `/root/hub-backup-20261214/openwebrx/removed-packages.txt`; its `settings.json`, `/etc/openwebrx` and the two `.list` files are next to it. Also removed: both apt sources and their keys, `/var/lib/openwebrx`, the users `openwebrx` and `codecserver`. The packaged `acarsdec` / `dumpvdl2` went with it; the builds in `/usr/local/bin` (own libacars in `/usr/local/lib`) stay. No blanket `apt autoremove` was run: 5 packages that were autoremovable before (chromium-sandbox among them) were left alone. Undo: put the two `.list` files and keys back, `apt install openwebrx`.

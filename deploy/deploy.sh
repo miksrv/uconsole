@@ -13,6 +13,8 @@ export RSYNC_RSH="ssh $SSH_OPTS"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APP=/opt/uconsole-hub
 
+# the archive of a release holds the built interface and not its sources: nothing to build there
+if [ -f "$ROOT/frontend/package.json" ]; then
 echo '>>> Building frontend'
 (
     cd "$ROOT/frontend"
@@ -22,6 +24,7 @@ echo '>>> Building frontend'
     fi
     npm run build --silent
 )
+fi
 
 echo ">>> Uploading to $HOST:$APP"
 ssh "$HOST" "command -v rsync >/dev/null || sudo apt-get install -y -qq rsync >/dev/null; sudo mkdir -p $APP/frontend && sudo chown \$(id -u):\$(id -g) $APP $APP/frontend"
@@ -42,6 +45,11 @@ apps=~/.local/share/applications
 backup=~/.local/share/uconsole-hub/desktop-backup
 mkdir -p "$apps" "$backup"
 for f in sdrpp.desktop SDRangel.desktop; do
+    # only for the apps this device has
+    case $f in
+        sdrpp.desktop) command -v sdrpp >/dev/null || continue ;;
+        SDRangel.desktop) [ -d /opt/install/sdrangel ] || command -v sdrangel >/dev/null || continue ;;
+    esac
     install -m 0644 "/opt/uconsole-hub/deploy/desktop/$f" "$apps/$f"
     icon=~/Desktop/$f
     if [ -f "$icon" ] && ! grep -q uconsole-sdr-run "$icon" && ! grep -q "URL=$apps/$f" "$icon"; then
