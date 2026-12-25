@@ -1,5 +1,5 @@
 /**
- * Screen and speaker of the uConsole at a glance: two icons in the sidebar foot (next to Live) and in the
+ * Screen and speaker of the uConsole at a glance: two icons in the sidebar foot (next to the version) and in the
  * phone's top bar. Crossed out when the level is at zero (the screen off, the speaker muted or at 0 %): the
  * owner sees whether a message or an alert would be heard. A click opens a small popover with a slider; its
  * icon button turns the screen off / on, or mutes / unmutes.

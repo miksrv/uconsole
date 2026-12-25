@@ -374,6 +374,7 @@ strong {
 }
 .sidebar .foot {
     margin-top: auto;
+    flex-shrink: 0; /* on a low screen the menu scrolls, the last line here is not cut */
     padding: 10px;
     font-size: 11.5px;
     color: var(--text-dim);
@@ -619,6 +620,9 @@ strong {
     background: var(--green);
     box-shadow: 0 0 0 3px var(--green-bg);
     flex-shrink: 0;
+}
+a.live:hover {
+    color: var(--text);
 }
 .live.off::before {
     background: var(--red);

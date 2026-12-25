@@ -7,6 +7,7 @@ import { useHub, useSystem } from '../lib/hub'
 import { readPref, writePref } from '../lib/prefs'
 import { goSectionHome, hrefOf, type Page } from '../lib/route'
 import { toggleTheme, useTheme } from '../lib/theme'
+import { REPOSITORY, VERSION } from '../lib/version'
 import { ScreenControl, SoundControl, useDeviceControls } from './DeviceControls'
 import { Icon, type IconName } from './Icon'
 import { SECTIONS } from './sections'
@@ -242,12 +243,17 @@ export const Layout: React.FC<{ page: Page; children: React.ReactNode }> = ({ pa
                 </nav>
                 <div className='foot'>
                     <div className='foot-row'>
-                        <div
+                        {/* the dot is the connection, the words are the version: they give way only when something is wrong */}
+                        <a
                             className={`live${live}`}
-                            title={liveText}
+                            href={REPOSITORY}
+                            target='_blank'
+                            rel='noreferrer'
+                            title={`${liveText} · uConsole Hub ${VERSION}: open the project on GitHub`}
+                            aria-label={`${liveText}. uConsole Hub ${VERSION} on GitHub`}
                         >
-                            <span className='label'>{liveText}</span>
-                        </div>
+                            <span className='label'>{live ? liveText : `v${VERSION}`}</span>
+                        </a>
                         <span className='foot-actions'>
                             <ScreenControl
                                 ctl={controls}
