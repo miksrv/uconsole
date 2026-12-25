@@ -1,0 +1,9 @@
+# Loaded by uconsole-mesh-guard.service. Its own table: the rules of others (the hotspot) are not touched.
+table inet uconsole_mesh_guard
+delete table inet uconsole_mesh_guard
+table inet uconsole_mesh_guard {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        iifname != "lo" tcp dport 4403 reject with tcp reset
+    }
+}

@@ -96,7 +96,7 @@ This is the one set it is built and tested on. Other uConsole builds may need ch
 
 ## Install
 
-On your computer you need Node.js 22 or newer, `rsync`, and SSH access to the uConsole with passwordless `sudo`.
+On your computer you need Node.js 22.12 or newer, `rsync`, and SSH access to the uConsole with passwordless `sudo`.
 
 ```bash
 git clone https://github.com/miksrv/uconsole.git
@@ -106,10 +106,17 @@ HOST=<user>@<uconsole address> deploy/deploy.sh
 
 The script builds the interface, copies everything to `/opt/uconsole-hub` and installs what is missing. It prints the hub password once: save it. After the first install reboot the uConsole and open `http://<its hostname>.local`.
 
-The same command updates it later. Starting from a blank card: [docs/SETUP.md](docs/SETUP.md). The aircraft decoder (readsb) and the local AI (Ollama) are installed separately.
+The same command updates it later. The archive of a [release](https://github.com/miksrv/uconsole/releases) has the interface already built: unpack it and run the same script, Node.js is not needed. Starting from a blank card: [docs/SETUP.md](docs/SETUP.md). The aircraft decoder (readsb) and the local AI (Ollama) are installed separately.
 
 > [!NOTE]
-> The installer changes system settings: it adds packages, systemd units, a boot overlay for LoRa and a hotspot profile. Read [`deploy/install.sh`](deploy/install.sh) first if the device is not dedicated to this.
+> The installer is made for a uConsole that is dedicated to the hub. Besides packages, systemd units and a hotspot profile it changes system settings:
+>
+> - boot files: turns on SPI1 for LoRa, takes the serial console off the GPS port, holds the kernel packages
+> - `meshtasticd` and `gpsd` get the hub's configuration, the Meshtastic API is closed to the network
+> - the TV driver of the SDR dongle is blocked, `readsb` and `ollama` no longer start at boot by themselves
+> - the desktop stops asking "Execute File?" before it starts an icon
+>
+> Read [`deploy/install.sh`](deploy/install.sh) first if the device has other jobs.
 
 ## What goes online
 

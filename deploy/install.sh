@@ -17,13 +17,14 @@ done
 if [ ! -f "/etc/apt/sources.list.d/network:Meshtastic:beta.list" ]; then
     install -m 644 "$APP/deploy/meshtastic/meshtastic.list" "/etc/apt/sources.list.d/network:Meshtastic:beta.list"
     install -m 644 "$APP/deploy/meshtastic/meshtastic.gpg" /etc/apt/trusted.gpg.d/network_Meshtastic_beta.gpg
-    apt-get update -qq
 fi
-base=(python3-venv git curl rsync meshtasticd gpsd gpsd-clients rtl-sdr rtl-433 multimon-ng i2c-tools)
+base=(python3-venv git curl rsync meshtasticd gpsd gpsd-clients rtl-sdr rtl-433 multimon-ng i2c-tools nftables)
 missing=()
 for pkg in "${base[@]}"; do dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg"); done
 if [ ${#missing[@]} -gt 0 ]; then
     echo ">>> Installing ${missing[*]}"
+    # here and not after adding the repository: a first run cut off in between must not break the next ones
+    apt-get update -qq
     apt-get install -y -qq "${missing[@]}" >/dev/null
 fi
 # keep meshtasticd even if whatever pulled it in is removed (apt autoremove)
@@ -60,6 +61,7 @@ fi
 # the LoRa radio is spidev1.0 only with SPI1 on (else meshtasticd finds no radio and gives up).
 # meshtastic-mui used to add this line and its removal deleted it: keep it ours (applies after a reboot)
 if [ -f /boot/firmware/config.txt ] && ! grep -q '^dtoverlay=spi1-1cs' /boot/firmware/config.txt; then
+    grep -q '^\[all\]' /boot/firmware/config.txt || printf '\n[all]\n' >> /boot/firmware/config.txt
     sed -i '/^\[all\]/a dtoverlay=spi1-1cs' /boot/firmware/config.txt
     echo '>>> SPI1 enabled in config.txt: reboot for the LoRa radio'
 fi
@@ -160,11 +162,18 @@ if ! /usr/local/bin/pmtiles version 2>/dev/null | grep -q "$PMTILES_VERSION"; th
     rm -rf "$tmp"
 fi
 ASSETS=/opt/uconsole-hub/map-assets
+ASSETS_COMMIT=028c18f713baecad011301ff7a69acc39bcc2ae7
 if [ ! -d "$ASSETS/fonts/Noto Sans Regular" ]; then
     echo ">>> basemap fonts and sprites"
     tmp=$(mktemp -d)
-    git clone -q --depth 1 --filter=blob:none --sparse https://github.com/protomaps/basemaps-assets "$tmp/assets"
-    (cd "$tmp/assets" && git sparse-checkout set "fonts/Noto Sans Regular" "fonts/Noto Sans Medium" "fonts/Noto Sans Italic" sprites/v4)
+    git init -q "$tmp/assets"
+    (
+        cd "$tmp/assets"
+        git remote add origin https://github.com/protomaps/basemaps-assets
+        git sparse-checkout set "fonts/Noto Sans Regular" "fonts/Noto Sans Medium" "fonts/Noto Sans Italic" sprites/v4
+        git fetch -q --depth 1 --filter=blob:none origin "$ASSETS_COMMIT"
+        git checkout -q FETCH_HEAD
+    )
     mkdir -p "$ASSETS"
     rm -rf "$ASSETS/fonts" "$ASSETS/sprites"
     mv "$tmp/assets/fonts" "$tmp/assets/sprites" "$ASSETS/"
@@ -289,6 +298,7 @@ install -m 644 "$APP/deploy/uconsole-hub.socket" "$APP/deploy/uconsole-hub.servi
     "$APP/deploy/uconsole-sondes.service" \
     "$APP/deploy/uconsole-survey.service" "$APP/deploy/uconsole-audio.socket" \
     "$APP/deploy/uconsole-gauge-clamp.service" "$APP/deploy/uconsole-gauge-clamp.timer" \
+    "$APP/deploy/uconsole-mesh-guard.service" \
     /etc/systemd/system/
 # Web console: its shells belong to the desktop user
 sed "s/@USER@/$DESKTOP_USER/" "$APP/deploy/uconsole-console.service" > /etc/systemd/system/uconsole-console.service
@@ -299,6 +309,8 @@ chmod 644 /etc/systemd/system/uconsole-audio.service
 systemctl daemon-reload
 systemctl enable --quiet uconsole-hub.socket uconsole-hub.service
 systemctl enable --quiet --now uconsole-gauge-clamp.timer
+systemctl enable --quiet uconsole-mesh-guard.service
+systemctl restart uconsole-mesh-guard.service
 # the volume helper is started by its socket on the first request and leaves when idle
 systemctl enable --quiet --now uconsole-audio.socket
 # a running helper would keep the old code until it leaves: stop it, the next request starts the new one

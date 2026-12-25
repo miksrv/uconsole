@@ -114,6 +114,10 @@ def source(source_id: str) -> dict:
     return found
 
 
+def _tile_url(url: str, z: int, x: int, y: int) -> str:
+    return url.replace('{z}', str(z)).replace('{x}', str(x)).replace('{y}', str(y))
+
+
 def add_source(title: str, url: str, maxzoom: int, attribution: str) -> str:
     title = title.strip()[:60]
     url = url.strip()
@@ -121,6 +125,11 @@ def add_source(title: str, url: str, maxzoom: int, attribution: str) -> str:
         raise TileError('A name is needed')
     if not re.match(r'^https?://', url) or not all(p in url for p in ('{z}', '{x}', '{y}')):
         raise TileError('The address must start with http(s):// and contain {z}, {x} and {y}')
+    try:
+        import httpx
+        httpx.URL(_tile_url(url, 0, 0, 0))
+    except httpx.InvalidURL:
+        raise TileError('The address is not a valid one')
     if not 1 <= maxzoom <= 22:
         raise TileError('Max zoom must be 1..22')
     source_id = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:30] or 'source'
@@ -221,10 +230,10 @@ async def _fetch(info: dict, z: int, x: int, y: int) -> bytes | None:
     if _client is None:
         _client = httpx.AsyncClient(timeout=15, follow_redirects=True, headers={'User-Agent': USER_AGENT},
                                     limits=httpx.Limits(max_connections=8))
-    url = info['url'].replace('{z}', str(z)).replace('{x}', str(x)).replace('{y}', str(y))
+    url = _tile_url(info['url'], z, x, y)
     try:
         response = await _client.get(url)
-    except httpx.HTTPError as e:  # also what is not a transport error: too many redirects, a broken body
+    except (httpx.HTTPError, httpx.InvalidURL) as e:  # also what is not a transport error: too many redirects, a broken body
         if isinstance(e, httpx.TransportError):
             _offline_until = time.monotonic() + OFFLINE_HOLD
         raise OSError(str(e) or type(e).__name__)
@@ -382,7 +391,7 @@ class Bulk:
     def status(self) -> dict | None:
         return self.job
 
-    def start(self, source_id: str, title: str, bbox: list[float], minzoom: int, maxzoom: int,
+    async def start(self, source_id: str, title: str, bbox: list[float], minzoom: int, maxzoom: int,
               terrain: bool = False) -> dict:
         """One job; `terrain`: the heights of the same area after the map (stored as an area of its own)."""
         if self.job and self.job['state'] == 'running':
@@ -391,7 +400,10 @@ class Bulk:
         if not info.get('bulk'):
             raise TileError(f"{info['title']} does not allow storing areas ahead of time; it is cached while you browse")
         terrain = terrain and source_id != TERRAIN
-        est = estimate(source_id, bbox, minzoom, maxzoom, terrain)
+        # in a thread: it waits for the database, which a large area being deleted holds for a while
+        est = await asyncio.to_thread(estimate, source_id, bbox, minzoom, maxzoom, terrain)
+        if self.job and self.job['state'] == 'running':     # started meanwhile
+            raise TileError('Another download is running')
         if est['tiles'] > MAX_JOB_TILES:
             raise TileError(f"{est['tiles']} tiles is too much for one download (limit {MAX_JOB_TILES}): "
                             'pick a smaller area or less detail')
@@ -457,32 +469,42 @@ class Bulk:
                             await queue.put((source_id, z, x, y))
             await queue.join()
             if job['error']:
-                job['state'] = 'failed'
+                state = 'failed'
             elif job['failed'] > job['total'] * 0.5:
-                job['state'] = 'failed'
+                state = 'failed'
                 job['error'] = 'Most tiles could not be fetched. Is there internet?'
             else:
-                job['state'] = 'done'
+                state = 'done'
         except asyncio.CancelledError:
-            job['state'] = 'cancelled'
+            state = 'cancelled'
         except Exception as e:  # keep the job visible with its error
             log.exception('tile download failed')
-            job['state'] = 'failed'
+            state = 'failed'
+            job['error'] = str(e)
+        for w in workers:
+            w.cancel()
+        try:
+            # whatever came down is on the map, also after a cancel. The state is told after that: the page
+            # reads the areas when it sees the job end
+            await asyncio.to_thread(self._keep_areas, job, parts, tally, state == 'done')
+        except OSError as e:
+            state = 'failed'
             job['error'] = str(e)
         finally:
-            for w in workers:
-                w.cancel()
-            # whatever came down is on the map, also after a cancel
-            with _db_lock:
-                stored = areas()
-                for source_id, maxzoom in parts:
-                    got = tally[source_id]
-                    if got['done'] > got['failed']:
-                        stored.append({
-                            'id': max((a['id'] for a in stored), default=0) + 1, 'source': source_id, 'title': job['title'],
-                            'bbox': job['bbox'], 'minzoom': job['minzoom'], 'maxzoom': maxzoom,
-                            'tiles': got['done'] - got['failed'], 'complete': job['state'] == 'done', 'time': time.time()})
-                _write(AREAS_FILE, stored)
+            job['state'] = state
+
+    @staticmethod
+    def _keep_areas(job: dict, parts: list[tuple[str, int]], tally: dict, complete: bool) -> None:
+        with _db_lock:
+            stored = areas()
+            for source_id, maxzoom in parts:
+                got = tally[source_id]
+                if got['done'] > got['failed']:
+                    stored.append({
+                        'id': max((a['id'] for a in stored), default=0) + 1, 'source': source_id, 'title': job['title'],
+                        'bbox': job['bbox'], 'minzoom': job['minzoom'], 'maxzoom': maxzoom,
+                        'tiles': got['done'] - got['failed'], 'complete': complete, 'time': time.time()})
+            _write(AREAS_FILE, stored)
 
 
 bulk = Bulk()

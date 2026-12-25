@@ -176,7 +176,7 @@ def estimate_tiles(body: TileAreaBody):
 @router.post('/api/tiles/download', dependencies=[Depends(auth.require_auth)])
 async def download_tiles(body: TileAreaBody):
     try:
-        return tiles.bulk.start(body.source, body.title, body.bbox, body.minzoom, body.maxzoom, body.terrain)
+        return await tiles.bulk.start(body.source, body.title, body.bbox, body.minzoom, body.maxzoom, body.terrain)
     except tiles.TileError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -266,11 +266,16 @@ def delete_feature(feature_id: int):
 @router.post('/api/geo/import', dependencies=[Depends(auth.require_auth)])
 async def import_geo(request: Request):
     """A GPX, KML or GeoJSON file as the request body: points, routes and areas go to the map, tracks to the tracks."""
-    body = await request.body()
+    # read a piece at a time: a file that is too large is refused before it fills the memory
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > features.MAX_IMPORT_BYTES:
+            raise HTTPException(status_code=400, detail='The file is too large')
     follower = gps.get()
 
     def work() -> dict:
-        items, tracks = features.parse(body)
+        items, tracks = features.parse(bytes(body))
         counts = features.import_items(items)
         for track in tracks:
             follower.import_track(track['name'], track['points'])

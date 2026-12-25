@@ -1,0 +1,15 @@
+# The API of meshtasticd (tcp 4403) has no password and listens on every interface: whoever reaches it can
+# change the node, read its channel keys and take packets from the hub. Only this device may open it.
+[Unit]
+Description=uConsole Hub: keep the Meshtastic API on this device
+Before=network-pre.target meshtasticd.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /opt/uconsole-hub/deploy/mesh-guard.nft
+ExecStop=/usr/sbin/nft delete table inet uconsole_mesh_guard
+
+[Install]
+WantedBy=multi-user.target

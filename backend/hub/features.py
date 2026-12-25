@@ -8,6 +8,7 @@ import json
 import math
 import re
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 import xml.etree.ElementTree as ET
@@ -41,33 +42,42 @@ class FeatureError(ValueError):
 
 
 _db: sqlite3.Connection | None = None
+_db_lock = threading.Lock()
+
+
+def _connect() -> sqlite3.Connection:
+    connection = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None, check_same_thread=False)
+    connection.row_factory = sqlite3.Row
+    return connection
 
 
 def db() -> sqlite3.Connection:
     global _db
     if _db is None:
-        _db = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None, check_same_thread=False)
-        _db.row_factory = sqlite3.Row
-        _db.execute('PRAGMA journal_mode=WAL')
-        _db.executescript(SCHEMA)
-        # since 2026-12-23: the icon of a point; how a computed route goes (JSON, see clean_route)
-        there = {row['name'] for row in _db.execute('PRAGMA table_info(features)')}
-        for column in ('icon', 'route'):
-            if column not in there:
-                _db.execute(f"ALTER TABLE features ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
-        # since 2026-12-24: the address of a point (search.py). NULL: not known yet, empty: there is none.
-        # `located`: it came from the internet and is not asked for again; 0: a guess of the stored maps, or nothing yet
-        if 'address' not in there:
-            _db.execute('ALTER TABLE features ADD COLUMN address TEXT')
-        if 'located' not in there:
-            _db.execute('ALTER TABLE features ADD COLUMN located INTEGER NOT NULL DEFAULT 0')
+        with _db_lock:      # the first requests come together: one of them makes the tables
+            if _db is None:
+                connection = _connect()
+                connection.execute('PRAGMA journal_mode=WAL')
+                connection.executescript(SCHEMA)
+                # since 2026-12-23: the icon of a point; how a computed route goes (JSON, see clean_route)
+                there = {row['name'] for row in connection.execute('PRAGMA table_info(features)')}
+                for column in ('icon', 'route'):
+                    if column not in there:
+                        connection.execute(f"ALTER TABLE features ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+                # since 2026-12-24: the address of a point (search.py). NULL: not known yet, empty: there is none.
+                # `located`: it came from the internet and is not asked for again; 0: a guess of the stored maps, or nothing yet
+                if 'address' not in there:
+                    connection.execute('ALTER TABLE features ADD COLUMN address TEXT')
+                if 'located' not in there:
+                    connection.execute('ALTER TABLE features ADD COLUMN located INTEGER NOT NULL DEFAULT 0')
+                _db = connection
     return _db
 
 
 def _position(value) -> list[float]:
     try:
         lon, lat = float(value[0]), float(value[1])
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, LookupError, OverflowError):
         raise FeatureError('Bad coordinates')
     if not (-180 <= lon <= 180 and -90 <= lat <= 90):
         raise FeatureError('Coordinates out of range')
@@ -168,16 +178,25 @@ def set_address(point: dict, address: str, located: bool) -> None:
                  (address, int(located), point['id'], point['geometry']))
 
 
-def create(kind: str, name: str, geometry: dict, note: str = '', color: str = '', icon: str = '',
-           route: dict | None = None) -> dict:
+INSERT = 'INSERT INTO features (kind, name, note, color, icon, route, geometry, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+
+
+def _text(value: str) -> str:
+    """Without half characters: JSON may carry one (a broken emoji), the database refuses it."""
+    return value.encode('utf-8', 'replace').decode()
+
+
+def _row(kind: str, name: str, geometry: dict, note: str = '', color: str = '', icon: str = '', route: dict | None = None) -> tuple:
     geometry = clean_geometry(kind, geometry)
     now = time.time()
     route = clean_route(route) if kind == 'route' else None
-    feature_id = db().execute(
-        'INSERT INTO features (kind, name, note, color, icon, route, geometry, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        (kind, name.strip()[:80] or kind.capitalize(), note.strip()[:2000], color[:20], clean_icon(icon),
-         json.dumps(route) if route else '', json.dumps(geometry), now, now)
-    ).lastrowid
+    return (kind, _text(name).strip()[:80] or kind.capitalize(), _text(note).strip()[:2000], _text(color)[:20], clean_icon(icon),
+            json.dumps(route) if route else '', json.dumps(geometry), now, now)
+
+
+def create(kind: str, name: str, geometry: dict, note: str = '', color: str = '', icon: str = '',
+           route: dict | None = None) -> dict:
+    feature_id = db().execute(INSERT, _row(kind, name, geometry, note, color, icon, route)).lastrowid
     if kind == 'point':
         point_changed()
     return get(feature_id)
@@ -306,7 +325,10 @@ def _parse_gpx(root: ET.Element) -> tuple[list[dict], list[dict]]:
                     continue
                 for p in segment:
                     if _local(p.tag) == 'trkpt':
-                        position = _gpx_point(p)
+                        try:
+                            position = _position(_gpx_point(p))
+                        except (FeatureError, TypeError, ValueError):
+                            continue    # one broken point does not cost the track
                         points.append({'lon': position[0], 'lat': position[1],
                                        'alt': position[2] if len(position) > 2 else None, 'time': _gpx_time(p)})
             if len(points) >= 2:
@@ -414,18 +436,29 @@ def parse(data: bytes) -> tuple[list[dict], list[dict]]:
 def import_items(items: list[dict]) -> dict:
     """Stores what could be read; counts what was skipped as broken."""
     counts = {'point': 0, 'route': 0, 'area': 0, 'skipped': 0}
-    database = db()
-    database.execute('BEGIN')
+    rows = []
+    for item in items:
+        try:
+            rows.append(_row(item['kind'], item.get('name', ''), item['geometry'], item.get('note', ''), item.get('color', ''),
+                             item.get('icon', ''), item.get('route')))
+            counts[item['kind']] += 1
+        except FeatureError:
+            counts['skipped'] += 1
+    if not rows:
+        return counts
+    db()    # the tables are there
+    # its own connection: on the shared one a place saved meanwhile would land in this transaction, and be lost with it
+    connection = _connect()
     try:
-        for item in items:
-            try:
-                create(item['kind'], item.get('name', ''), item['geometry'], item.get('note', ''), item.get('color', ''),
-                       item.get('icon', ''), item.get('route'))
-                counts[item['kind']] += 1
-            except FeatureError:
-                counts['skipped'] += 1
-        database.execute('COMMIT')
-    except Exception:
-        database.execute('ROLLBACK')
-        raise
+        connection.execute('BEGIN IMMEDIATE')
+        try:
+            connection.executemany(INSERT, rows)
+            connection.execute('COMMIT')
+        except Exception:
+            connection.execute('ROLLBACK')
+            raise
+    finally:
+        connection.close()
+    if counts['point']:
+        point_changed()
     return counts

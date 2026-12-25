@@ -77,7 +77,7 @@ export const PlacesPanel: React.FC<Props> = ({ collection, selected, format, onS
                         GeoJSON
                     </Button>
                 </div>
-                <div className='dim small'>Right-click the map to add a point.</div>
+                <div className='dim small'>Right-click the map, or press and hold it, to add a point.</div>
             </div>
             <div className='rows'>
                 {GROUPS.map(({ kind, title }) => {

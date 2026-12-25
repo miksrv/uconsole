@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 from pathlib import Path
 
 
@@ -37,9 +38,14 @@ def fresh(path: Path, parse=read_json):
 def write_text(path: Path, text: str) -> None:
     """Written next to the file, then renamed over it: a power cut leaves the old file or the new one, never half."""
     path = Path(path)
-    tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(text)
-    os.replace(tmp, path)
+    # a name of its own: two requests may save the same file at the same moment
+    tmp = path.with_name(f'{path.name}.{os.getpid()}-{threading.get_ident()}.tmp')
+    try:
+        tmp.write_text(text)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def write_json(path: Path, data, **dumps) -> None:

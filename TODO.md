@@ -309,7 +309,7 @@ Not doing: a compass (no magnetometer: the heading is known only while moving, f
 Mesh and people:
 
 - [ ] My people: a few marked nodes (family, friends) on one card: last heard, distance, bearing, battery. A rule "tell me when a node is silent for N hours" or "is heard again".
-- [ ] Path of a mesh node on the map: a line of its positions over a chosen time, with the age of the last point. The daemon already keeps them for 30 days (`positions` in mesh.db). Start once PATH sends exact positions on Ember.
+- [ ] Path of a mesh node on the map: a line of its positions over a chosen time, with the age of the last point. The daemon already keeps them for 30 days (`positions` in mesh.db). Start once PATH sends exact positions on our channel.
 - [ ] Meeting points: Meshtastic waypoint packets. Send a point from the map to a channel, show received ones on the map. Check whether the daemon stores them already.
 - [ ] "I am OK" check-in: a prepared message with the position, one button, to a chosen channel, on a schedule if wanted. Private channel only, switched on by the user only.
 - [ ] Coverage map of the own node: while a track records, note which nodes were heard at each point. Built from two things that work already (tracks, mesh log).

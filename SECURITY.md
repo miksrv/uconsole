@@ -24,5 +24,6 @@ Please do not open a public issue for a vulnerability.
 
 - The hub is made for a trusted network: your home, or the uConsole's own hotspot. It speaks plain HTTP. Do not publish it on the internet.
 - Requests from the uConsole itself need no password. Never put a reverse proxy in front of the hub: every visitor would become a local one.
+- The API of `meshtasticd` (port 4403) has no password. `uconsole-mesh-guard.service` closes it to every other device: do not turn it off.
 - The web console is a shell with `sudo`. It is off after every reboot and always asks for the password.
 - Backups of the Meshtastic node (`backups/`) hold its private key and the channel keys. They are not in git: keep it so.

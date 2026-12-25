@@ -28,8 +28,8 @@ export const MeshPage: React.FC = () => {
     const nodeWindow = useNodeWindow()
     const [sub, go] = useSubPage()
     const tab: Tab = TABS.find((t) => t === sub) ?? 'chats'
-    // what follows the tab: `#/mesh/nodes/!6757ad39` opens that node, `#/mesh/chats/!6757ad39` the chat with it,
-    // `#/mesh/map/!6757ad39` shows it on the map, `#/mesh/settings/lora` opens that section
+    // what follows the tab: `#/mesh/nodes/!a1b2c3d4` opens that node, `#/mesh/chats/!a1b2c3d4` the chat with it,
+    // `#/mesh/map/!a1b2c3d4` shows it on the map, `#/mesh/settings/lora` opens that section
     const detail = useHashDetail()
     const linked = detail?.startsWith('!') ? detail : undefined
     const me = status?.me?.id

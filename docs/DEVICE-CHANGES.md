@@ -38,7 +38,7 @@ Backups of the edited files: `/root/hub-backup-20261213/`.
 
 ## 2026-12-17
 
-- Mesh node renamed from "Mesh AB99" (AB99) to "Ember Station" (EMBR) through the hub (`/api/mesh/owner`).
+- Mesh node renamed through the hub (`/api/mesh/owner`).
 
 ## 2026-12-18
 
@@ -58,6 +58,11 @@ Backups of the edited files: `/root/hub-backup-20261213/`.
 ## 2026-12-24
 
 - `uconsole-gauge-clamp` (script, service, timer) put on the device without a full deploy: the three files copied to `/opt/uconsole-hub/deploy/`, installed as `install.sh` does it. The next deploy does the same, nothing manual remains. It set the AXP221 counter from 6838 to 6699 mAh; checked over a reboot.
+
+## 2026-12-25
+
+- `uconsole-mesh-guard.service` (installed by `install.sh`, nothing manual): port 4403 of meshtasticd answers this device only. Before, anyone on the same network could read and change the node. A phone app or a CLI on another computer cannot connect over TCP any more; `systemctl stop uconsole-mesh-guard` opens the port until the next boot.
+- Python packages of the hub are pinned to exact versions in `backend/requirements.txt`; fastapi went from 0.168.1 to 0.168.5.
 
 ## OpenWebRX+ removal (2026-12-14)
 
