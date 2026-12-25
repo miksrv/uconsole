@@ -38,7 +38,7 @@ Backups of the edited files: `/root/hub-backup-20261213/`.
 
 ## 2026-12-17
 
-- Mesh node renamed from "Mesh AB99" (AB99) to "Ember Station" (EMBR) through the hub (`/api/mesh/owner`).
+- Mesh node renamed through the hub (`/api/mesh/owner`).
 
 ## 2026-12-18
 

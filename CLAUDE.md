@@ -72,7 +72,7 @@ Data and UI:
 ## Device facts
 
 - CM4, Debian bookworm, labwc desktop 1280×720. apt sources: Debian, Raspberry Pi, Meshtastic beta (OBS), ak-rex ClockworkPi repo.
-- `meshtasticd` 2.7.x: LoRa SX1262 on `spidev1.0`, TCP API on :4403, config `/etc/meshtasticd/config.yaml` (`Webserver` and the GPS `SerialPath` are commented out on purpose). Node "Ember Station" (EMBR, !6757ad39), US region, MediumFast, Bay Area mesh, default primary channel.
+- `meshtasticd` 2.7.x: LoRa SX1262 on `spidev1.0`, TCP API on :4403, config `/etc/meshtasticd/config.yaml` (`Webserver` and the GPS `SerialPath` are commented out on purpose). The name and number of the user's node never go into the repo. US region, MediumFast, Bay Area mesh, default primary channel.
 - GPS: `/dev/ttyS0`, NMEA 9600, owned by `gpsd` (socket-activated, read-only `-b`).
 - SDR dongle: the AIO v1 board's own RTL2832U + R820T on its internal USB hub; the plain Debian / ak-rex `rtl-sdr` package drives it.
 - `readsb` 3.16 is built from source (`/usr/bin/readsb`, not a package). `ollama` with one model, `gemma3:1b`.
