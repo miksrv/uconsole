@@ -281,8 +281,8 @@ def _enrich(rows: list[dict]) -> list[dict]:
 def aircraft_list(request: Request, q: str | None = None, sort: str = 'last', limit: int = 100, offset: int = 0,
                   hours: float | None = None):
     text = (q or '').strip()
-    extra = adsb_data.search_hexes(text) if text else []
     with _db() as db:
+        extra = adsb_data.search_hexes(text, adsbdb.heard_hexes(db)) if text else []
         rows, total = adsbdb.aircraft_list(db, text, extra, sort, max(1, min(limit, 2000)), max(0, offset),
                                            time.time() - hours * 3600 if hours else None)
     return snapshot(request, {'aircraft': _enrich(rows), 'total': total})
@@ -330,7 +330,7 @@ def packets(after: int | None = None, before: int | None = None, kind: str | Non
             # escaped: an underscore typed in the search is an underscore, not "any character"
             hexes = [r[0] for r in db.execute(
                 "SELECT DISTINCT hex FROM sightings WHERE callsign LIKE ? ESCAPE '\\' LIMIT 200", (like(text.upper()),))]
-        hexes += adsb_data.search_hexes(text, 200)
+            hexes += adsb_data.search_hexes(text, adsbdb.heard_hexes(db), 200)
     with _packets_db() as pk:
         if pk is None:
             return []

@@ -12,6 +12,7 @@ Self-test, no network: python -m hub.routing
 """
 
 import asyncio
+import bisect
 import json
 import logging
 import math
@@ -37,6 +38,14 @@ HISTORY = 10
 MAX_SQUARES = 9        # about 1000 km across: farther than the time limit reaches on the CM4
 MARGIN = (0.1, 1.0)    # degrees around start and end, a tenth of their distance within these: roads do not go straight
 
+# around a point whose nearest road is cut off from the rest another road is looked for, further and further away
+RINGS = (400, 1000, 2500, 6000)    # metres; the roads that were loaded reach a little further (MARGIN)
+AROUND = 6                               # directions
+AT_ONCE = 3                              # Java programs: a core is left for the hub and the radio
+NEAR_ENOUGH_M = 200                      # so closely the last place to drive to is looked for along the way on foot
+GRACE_SECONDS = 3                        # after the first spot that has a way: another may be nearer
+LOOK_SECONDS = 60                        # for all of it, on top of the first try
+
 log = logging.getLogger('routing')
 
 
@@ -45,9 +54,10 @@ class RouteError(ValueError):
 
 
 class JobError(RuntimeError):
-    def __init__(self, code: str, text: str):
+    def __init__(self, code: str, text: str, cut_off: str | None = None):
         super().__init__(text)
         self.code = code
+        self.cut_off = cut_off      # 'start' or 'target': the road nearest to it leads nowhere (an island, a closed track)
 
 
 # pure parts (self-test below) ---------------------------------------------------------------------
@@ -107,12 +117,23 @@ def failure(output: str, lacking: bool) -> JobError:
             return JobError('not_stored', 'This area is not downloaded')
         if 'not mapped' in low or 'datafile' in low:
             return JobError('no_route', 'There is no road or path near the ' + ('start' if low.startswith('from') else 'destination'))
-        return JobError('no_route', 'No way was found between the two points')
+        # the target is looked at first: a search that then finds nothing was shut in at the start
+        side = 'target' if 'target island' in low else 'start' if 'start island' in low or 'no track found' in low else None
+        return JobError('no_route', 'No way was found between the two points', side)
     if 'timeout' in low:
         return JobError('timeout', f'No route in {LIMIT_SECONDS} seconds')
     if 'outofmemory' in low or 'java heap space' in low or 'memory limit' in low:
         return JobError('failed', 'The route is too long for the memory of the device')
     return JobError('failed', f'The route could not be computed: {text[:200]}')
+
+
+def ring(point: list[float], metres: float) -> list[list[float]]:
+    """Spots around a point, at that distance from it."""
+    lon, lat = point
+    dy = metres / 111195
+    dx = dy / max(0.05, math.cos(math.radians(lat)))
+    turns = (2 * math.pi * i / AROUND for i in range(AROUND))
+    return [[round((lon + dx * math.sin(a) + 540) % 360 - 180, 6), round(max(-90.0, min(90.0, lat + dy * math.cos(a))), 6)] for a in turns]
 
 
 def crosses_outside(coords: list[list[float]], boxes: list[list[float]]) -> bool:
@@ -282,6 +303,97 @@ async def compute(start: list[float], end: list[float], profile: str, lacking: b
         await asyncio.to_thread(shutil.rmtree, folder, True)
 
 
+async def compute_near(start: list[float], end: list[float], profile: str, lacking: bool) -> dict:
+    """A route that comes as near to the point as the roads allow. BRouter goes to the nearest road by itself, however
+    far that is, but gives up when that one is cut off from the rest: a closed track in a park, an island."""
+    try:
+        return await compute(start, end, profile, lacking)
+    except JobError as e:
+        if not e.cut_off:
+            raise
+        trouble = e
+    look = _Look(start, end, profile, lacking)
+    answer = await look.on_foot(trouble.cut_off) if profile != 'foot' else None
+    answer = answer or await look.around(trouble.cut_off)
+    if not answer:
+        raise trouble
+    return answer
+
+
+class _Look:
+    """Looks for a spot near one of the ends that has a way to the other one."""
+
+    def __init__(self, start: list[float], end: list[float], profile: str, lacking: bool):
+        self.ends = {'start': start, 'target': end}
+        self.profile, self.lacking = profile, lacking
+        self.until = time.monotonic() + LOOK_SECONDS
+        self.gate = asyncio.Semaphore(AT_ONCE)
+
+    async def _try(self, side: str, spots: list[list[float]], grace: float | None = None) -> dict[int, dict]:
+        """The answers by the number of the spot. `grace`: seconds the rest still gets after the first one."""
+        found: dict[int, dict] = {}
+
+        async def one(i: int, spot: list[float]) -> None:
+            ends = {**self.ends, side: spot}
+            async with self.gate:
+                try:
+                    found[i] = await compute(ends['start'], ends['target'], self.profile, self.lacking)
+                except JobError:
+                    pass
+
+        tasks = {asyncio.create_task(one(i, spot)) for i, spot in enumerate(spots)}
+        waiting = tasks
+        try:
+            while waiting and time.monotonic() < self.until and not (found and grace is not None):
+                _, waiting = await asyncio.wait(waiting, timeout=self.until - time.monotonic(), return_when=asyncio.FIRST_COMPLETED)
+            if waiting and found and grace:
+                await asyncio.wait(waiting, timeout=grace)
+        finally:
+            # each kills its Java program first
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        return found
+
+    async def on_foot(self, side: str) -> dict | None:
+        """One can walk there: the last place on that way one can drive to."""
+        try:
+            async with asyncio.timeout(LOOK_SECONDS / 2):
+                walk = (await compute(self.ends['start'], self.ends['target'], 'foot', self.lacking))['coords']
+        except (JobError, TimeoutError):
+            return None
+        line = walk[::-1] if side == 'start' else walk      # towards the end that is cut off
+        at = [0.0]
+        for a, b in zip(line, line[1:]):
+            at.append(at[-1] + geo.distance_m(a[1], a[0], b[1], b[0]))
+        near, far, best = 0.0, at[-1], None                 # metres: can be driven to, cannot
+        while far - near > NEAR_ENOUGH_M and time.monotonic() < self.until:
+            marks = [near + (far - near) * i / (AT_ONCE + 1) for i in range(1, AT_ONCE + 1)]
+            found = await self._try(side, [line[bisect.bisect_left(at, m)] for m in marks])
+            last = max(found, default=-1)
+            if last >= 0:
+                best, near = found[last], marks[last]
+            if last + 1 < len(marks):
+                far = marks[last + 1]
+        return best
+
+    async def around(self, side: str) -> dict | None:
+        """The spots around it, further and further away."""
+        point, other = self.ends[side], self.ends['start' if side == 'target' else 'target']
+        for metres in RINGS:
+            if time.monotonic() >= self.until:
+                break
+            # the side one comes from first: the road that was meant is more often there
+            spots = sorted(ring(point, metres), key=lambda s: geo.distance_m(other[1], other[0], s[1], s[0]))
+            found = await self._try(side, spots, GRACE_SECONDS)
+            if found:
+                def off(answer: dict) -> float:
+                    lon, lat = answer['coords'][0 if side == 'start' else -1]
+                    return geo.distance_m(point[1], point[0], lat, lon)
+                return min(found.values(), key=off)
+        return None
+
+
 class Engine:
     def __init__(self, book: Book):
         self.book = book
@@ -351,7 +463,7 @@ class Engine:
                     raise not_there  # certain, no need to start Java for it
                 job['stage'] = 'computing'
                 try:
-                    answer = await compute(start, job['to'], job['profile'], bool(lacking))
+                    answer = await compute_near(start, job['to'], job['profile'], bool(lacking))
                 except JobError as e:
                     raise not_there if e.code == 'not_stored' else e
                 await asyncio.to_thread(roads.touch, names)
@@ -438,7 +550,8 @@ def from_place(place: dict, profile: str | None) -> dict:
         raise RouteError('Unknown way to go')
     coords = [p[:2] for p in geometry['coordinates']]
     length = sum(geo.distance_m(a[1], a[0], b[1], b[0]) for a, b in zip(coords, coords[1:]))
-    return {'profile': profile, 'from': coords[0], 'to': coords[-1], 'label': props['name'], 'created': time.time(),
+    ends = {'from': coords[0], 'to': coords[-1], **{k: known[k] for k in ('from', 'to') if known and known.get(k)}}
+    return {'profile': profile, **ends, 'label': props['name'], 'created': time.time(),
             'length_m': round(length), 'time_s': known['time_s'] if known else round(length / SPEED[profile]),
             'ascend_m': known['ascend_m'] if known else None, 'coords': coords, 'place': props['id']}
 
@@ -493,6 +606,11 @@ def _selftest() -> None:
     assert code('from-position not mapped in existing datafile') == 'no_route'
     assert 'near the start' in str(failure('Error (linksProcessed=0 open paths: 0): from-position not mapped in existing datafile', False))
     assert code('java.lang.OutOfMemoryError: Java heap space') == 'failed' == code('something new', True)
+    assert failure('Error (linksProcessed=0 open paths: 0): start island detected for section 0', False).cut_off == 'start'
+    assert failure('Error (linksProcessed=0 open paths: 0): target island detected for section 0', False).cut_off == 'target'
+    assert failure('', False).cut_off is None and failure('Error (linksProcessed=9 open paths: 0): no track found at pass=0', False).cut_off == 'start'
+    spots = ring([179.999, 60], 1500)
+    assert len(spots) == AROUND and all(abs(geo.distance_m(60, 179.999, lat, lon) - 1500) < 15 and -180 <= lon <= 180 for lon, lat in spots)
     assert failure('', False).code == 'failed' and failure('x timeout after 60 seconds', True).code == 'timeout'
 
     # outside the stored areas
@@ -508,8 +626,11 @@ def _selftest() -> None:
     # a saved route to follow again, a drawn one
     line = {'type': 'LineString', 'coordinates': [[*sf, 3.0], palo_alto]}
     figures = {'profile': 'car', 'time_s': 60, 'ascend_m': 5}
+    beside = [-122.15, 37.45]   # the place itself, away from the last road
     again = from_place({'properties': {'id': 4, 'name': 'A', 'route': figures}, 'geometry': line}, None)
     assert again['time_s'] == 60 and again['coords'] == [sf, palo_alto] and again['place'] == 4 and Book._sound({'id': 1, **again})
+    assert again['to'] == palo_alto
+    assert from_place({'properties': {'id': 4, 'name': 'A', 'route': {**figures, 'to': beside}}, 'geometry': line}, None)['to'] == beside
     drawn = from_place({'properties': {'id': 5, 'name': 'B', 'route': None}, 'geometry': line}, 'foot')
     assert drawn['ascend_m'] is None and 40000 < drawn['length_m'] < 50000 and abs(drawn['time_s'] - drawn['length_m'] / 1.25) < 1
 

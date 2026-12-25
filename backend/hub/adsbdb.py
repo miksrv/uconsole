@@ -317,6 +317,11 @@ def packets(db: sqlite3.Connection, after: int | None, before: int | None, hexes
     return [dict(r) for r in db.execute(query, args)]
 
 
+def heard_hexes(db: sqlite3.Connection) -> list[str]:
+    """Every aircraft heard here, the latest first."""
+    return [r[0] for r in db.execute('SELECT hex FROM aircraft ORDER BY last_seen DESC')]
+
+
 def coverage(db: sqlite3.Connection, days: float, station: dict | None) -> list[dict]:
     """The farthest point in each direction, per altitude band, over the last `days` (0: all kept)."""
     since = int(time.time() // 86400 - days + 1) if days else 0

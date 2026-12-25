@@ -260,8 +260,10 @@ def stats(source_id: str) -> dict:
     if not path.exists():
         return {'tiles': 0, 'size': 0}
     with _db_lock:
-        count = _db(source_id).execute('SELECT count(*) FROM tiles').fetchone()[0]
-    size = sum(p.stat().st_size for p in DIR.glob(f'{source_id}.mbtiles*'))
+        db = _db(source_id)
+        count = db.execute('SELECT count(*) FROM tiles').fetchone()[0]
+        pages, free, page = (db.execute(f'PRAGMA {name}').fetchone()[0] for name in ('page_count', 'freelist_count', 'page_size'))
+    size = (pages - free) * page  # pages of deleted tiles wait for new ones: not counted
     return {'tiles': count, 'size': size}
 
 
@@ -310,6 +312,13 @@ def remove_area(area_id: int, drop_tiles: bool = False) -> int:
                     deleted += db.execute('DELETE FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?',
                                           (z, x, (1 << z) - 1 - y)).rowcount
         db.execute('COMMIT')
+        pages, free = (db.execute(f'PRAGMA {name}').fetchone()[0] for name in ('page_count', 'freelist_count'))
+        if free > pages / 4:
+            try:
+                db.execute('VACUUM')  # give the space back to the card
+                db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            except sqlite3.Error as e:  # a full card: new tiles use the free pages
+                log.warning('%s not made smaller: %s', gone['source'], e)
         return deleted
 
 

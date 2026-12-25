@@ -51,7 +51,7 @@ async def start_route(body: RouteBody):
 async def follow_route(body: FollowBody):
     """A route saved in Places becomes the active one, as it was saved. `profile`: for a drawn one."""
     active = routing.book.active
-    if active and active.get('place') == body.place:
+    if active and active.get('place') == body.place and body.profile in (None, active['profile']):
         return {'id': active['id']}
     place = await asyncio.to_thread(features.get, body.place)
     if not place:

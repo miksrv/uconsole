@@ -143,16 +143,24 @@ def lookup(hexes: list[str]) -> dict[str, dict]:
     return out
 
 
-def search_hexes(text: str, limit: int = 400) -> list[str]:
-    """Addresses whose registration, type, description or owner contains `text`."""
+def search_hexes(text: str, heard: list[str], limit: int = 400) -> list[str]:
+    """Which of the `heard` aircraft have `text` in the registration, type, description or owner. Not a search of
+    the whole register: \"boeing\" is tens of thousands there, and the first of them were never heard here."""
     db = _aircraft_db()
     text = text.strip()
     if db is None or len(text) < 2:
         return []
     like = _like(text)
-    rows = db.execute("SELECT hex FROM aircraft WHERE reg LIKE ? ESCAPE '\\' OR type = ? COLLATE NOCASE "
-                      "OR desc LIKE ? ESCAPE '\\' OR owner LIKE ? ESCAPE '\\' LIMIT ?", (like, text, like, like, limit))
-    return [r[0] for r in rows]
+    found: list[str] = []
+    for start in range(0, len(heard), 500):
+        chunk = heard[start:start + 500]
+        rows = db.execute(f"SELECT hex FROM aircraft WHERE hex IN ({','.join('?' * len(chunk))}) AND (reg LIKE ? ESCAPE '\\' "
+                          "OR type = ? COLLATE NOCASE OR desc LIKE ? ESCAPE '\\' OR owner LIKE ? ESCAPE '\\')",
+                          (*chunk, like, text, like, like))
+        found += [r[0] for r in rows]
+        if len(found) >= limit:
+            break
+    return found[:limit]
 
 
 # airports -------------------------------------------------------------------------------------
