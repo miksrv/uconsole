@@ -3,5 +3,5 @@ uvicorn==0.58.0
 websockets==17.4
 meshtastic==2.7.11
 httpx==0.29.0
-numpy==2.4.6
+numpy==2.5.5
 dbus-fast==5.2.0
