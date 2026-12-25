@@ -1,6 +1,6 @@
 # TODO
 
-What is planned and not built yet. The roadmap by direction is in `README.md`; this file is the working list.
+What is planned and not built yet. The roadmap by direction is in `docs/PROJECT.md`; this file is the working list.
 
 ## Receiver (`#/sdr`)
 
@@ -104,8 +104,6 @@ signal listed, downloaded and deleted on the pages.
   until the first frame).
 - [ ] The profile by height (temperature, humidity, wind against the height): needs a chart with a value
   axis instead of time. The flight's page draws them over time today.
-- [ ] The licence of the SondeHub site list (`hub/data/sonde_sites.json`): check before it is committed
-  to the public repo.
 - [ ] After a flight thin its frames to one in 5 s (a flight is about 7000 frames; two a day are about
   300 MB a year when all are kept). Nothing else is deleted. The user's decision.
 - [ ] The band around 1680 MHz (some sites use it): other decoders, a weak stock antenna there.
@@ -366,4 +364,5 @@ INTERCEPT (`github.com/smittix/intercept`, Apache-2.0, looked at 2.32.0: README,
 
 Not taking: Wi-Fi monitor mode (the built-in Wi-Fi is the only one, the link to the hub would drop), everything for HackRF (Sub-GHz analyzer, drone search on 2.4 / 5.8 GHz), remote agents, Postgres, HF decoders (SSTV, fax, Morse: the HF note above).
 
+- [ ] ADS-B: TIS-B and ADS-R messages get a `~` address by their CF field alone; readsb also looks at the IMF bit. Compare with readsb on live traffic before changing `modes.py`.
 - [ ] NOAA's watcher cannot tell silence from a quieted carrier (a wedged dongle read "clear"). The pages now show the dongle banner from the Health probe (2026-12-16); the watcher's own `Reception` is still fooled between probes.

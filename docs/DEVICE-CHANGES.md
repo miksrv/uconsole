@@ -53,7 +53,11 @@ Backups of the edited files: `/root/hub-backup-20261213/`.
 
 ## 2026-12-23
 
-- AXP221 coulomb counter (registers 0xE2/0xE3) set by hand from 0x98D4 (9254 mAh, above the 6699 mAh capacity: the reason `capacity` stuck at 100 %) to 0x8C8F (4681 mAh, the hub's 70 %). `capacity` then came down to the hub's figure in 15 minutes. One write, nothing keeps it. The old value is in `~/axp-gauge-before.txt`; `i2c-dev` was loaded with `modprobe` until the next reboot. Details in `docs/notes/hub.md`.
+- AXP221 coulomb counter (registers 0xE2/0xE3) set by hand from 0x98D4 (9254 mAh, above the 6699 mAh capacity: the reason `capacity` stuck at 100 %) to 0x8C8F (4681 mAh, the hub's 70 %). `capacity` then came down to the hub's figure in 15 minutes. One write; since 2026-12-24 a timer keeps it within the capacity. The old value is in `~/axp-gauge-before.txt`; `i2c-dev` was loaded with `modprobe` until the next reboot. Details in `docs/notes/hub.md`.
+
+## 2026-12-24
+
+- `uconsole-gauge-clamp` (script, service, timer) put on the device without a full deploy: the three files copied to `/opt/uconsole-hub/deploy/`, installed as `install.sh` does it. The next deploy does the same, nothing manual remains. It set the AXP221 counter from 6838 to 6699 mAh; checked over a reboot.
 
 ## OpenWebRX+ removal (2026-12-14)
 

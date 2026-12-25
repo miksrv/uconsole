@@ -1,6 +1,6 @@
 # uConsole Hub: notes for Claude
 
-See README.md for goals, architecture and roadmap, TODO.md for what is planned. This file holds what every session needs: access, the rules, the layout of the code.
+See `docs/PROJECT.md` for goals, architecture and roadmap, TODO.md for what is planned. README.md is the project's landing page: short, for people who see it for the first time. This file holds what every session needs: access, the rules, the layout of the code.
 
 The details of each section (the user's choices, measurements, traps) are in `docs/notes/`. **Read the section's file before changing that section**, and keep it true when the code changes:
 
@@ -16,9 +16,11 @@ The details of each section (the user's choices, measurements, traps) are in `do
 | `docs/notes/noaa-hazards.md` | the NOAA watcher and page, Hazards from the internet |
 | `docs/notes/map.md` | vector and raster maps, relief, places, popups, heat map, the reusable map code |
 | `docs/notes/routes.md` | routes to a point (BRouter), road files, the stitched offline map: the user's decisions, API, acceptance |
+| `docs/notes/search.md` | search on the map, offline addresses from the stored maps, the online geocoders, addresses of saved points |
 | `docs/notes/gps-tracks.md` | the GPS receiver and gpsd, the position bus, the GPS follower, tracks and what they record, the GPS page |
 | `docs/notes/desktop.md` | widget, hub windows, desktop icons, screen and speaker icons, desktop notifications and sounds |
 | `docs/print/lid-card.html` | the printed card inside the screen lid (frequencies, keys); size, sources and how to render are in its header |
+| `tools/screenshots/` | the README's screenshots: `node tools/screenshots/shoot.mjs` draws the real frontend with invented data around San Francisco (`demo.mjs`). Never put a screenshot of the real device into the repo: it shows places, chats and other people's nodes |
 | `docs/DEVICE-CHANGES.md` | every manual change made on the device, by day. Add new ones there |
 
 `DESIGN.md`: the design rules of the hub and the widget. Read it before adding or restyling UI.
@@ -47,7 +49,7 @@ Security and privacy:
 - Requests from the device itself (127.0.0.1 / ::1) skip the password (the widget and the hub windows use this). Never put a reverse proxy in front of the hub without removing that rule. The hub refuses any non-GET request whose `Origin` is not its own host (`refuse_cross_site` in `main.py`); clients without an `Origin` (widget, curl) pass.
 - The web console ALWAYS needs the password cookie, local requests included, and a matching `Origin`: it is a shell with sudo. It never starts at boot.
 - No hub endpoint may run the Meshtastic `export_config`; `security.private_key` is never sent to the hub.
-- The hub must not send the user's address, position or e-mail to outside services: hazards are asked by state, planespotters photos are fetched by the browser, `USER_AGENT` in `tiles.py` stays neutral.
+- The hub must not send the user's address, position or e-mail to outside services: hazards are asked by state, planespotters photos are fetched by the browser, `USER_AGENT` in `tiles.py` stays neutral. The one exception (the user's, 2026-12-24): the text typed in the map search and the coordinates of a saved point go to a geocoder (`hub/search.py`); never the GPS position or the station.
 - OpenStreetMap and OpenTopoMap tiles are cached while browsing only (`bulk = False`): their rules forbid mass downloads.
 
 Radio:
@@ -88,7 +90,7 @@ Data and UI:
 
 ## Backend conventions (`backend/hub`)
 
-- Layout: `main.py` keeps the app, login, system, services, SDR and alerts routes; `mesh_api.py`, `maps_api.py` (maps, tiles, places, tracks, GPS debug), `console_api.py`, `adsb_api.py`, `sensors_api.py`, `sondes_api.py`, `hazards_api.py` are routers.
+- Layout: `main.py` keeps the app, login, system, services, SDR and alerts routes; `mesh_api.py`, `maps_api.py` (maps, tiles, places, tracks, GPS debug), `console_api.py`, `adsb_api.py`, `sensors_api.py`, `sondes_api.py`, `hazards_api.py`, `routes_api.py`, `search_api.py` are routers.
 - Shared helpers, to be used instead of doing it by hand: `config.py` (`STATE_DIR`, `RUN_DIR`: no literal state paths elsewhere), `state.py` (`read_json`, atomic `write_json` / `write_text`, `fresh(path)` = parsed once per file version; every state file is written through it), `geo.py` (distance, bearing, bbox), `proc.py` (a command with a timeout, killed and reaped; `has_route`), `sqlutil.py` (`like`), `web.snapshot` (large polled answers: C JSON encoder + `ETag` / `304`; frontend side `snapshot()` in `lib/api.ts`), `journal.add(...)` (an event; a level above info is also a desktop notification).
 - Idle load: a status read that starts a process goes through `hub/cache.py` (`hotspot` 8 s, `network` 10 s, `bluetooth` and `throttled` 30 s, `audio` 4 s); whatever changes the state calls `cache.drop()`. Unit states come from `services.states()`: `systemctl show` once a minute, at once when a unit got or lost its control group (a look at `/sys/fs/cgroup`) or the hub started / stopped something. New status code must use these, not run a command per request.
 - The hub's background jobs are started through `_kept` in `main.py` (logged and started again if one raises). A daemon's per-event code is wrapped so one bad event cannot end its loop or thread.
@@ -119,4 +121,5 @@ From release 1.0.0 on (as in `arduino-weather-station`):
 
 - `main` is protected: changes come only through a PR. Branches are named after the release they ship in: `release/X.Y.Z`; another PR for that release is merged into that branch, not into `main`.
 - Before opening a PR: bump `"version"` in `frontend/package.json` (almost always **patch**; **minor** for noticeable new features or UX changes; **major** practically never) and add a section to the top of `CHANGELOG.md`: `## X.Y.Z`, then `### Patch Changes` / `### Minor Changes` / `### Major Changes`, then short one-line bullets. English only.
+- CI (`.github/workflows`): UI Checks (build, the changelog has the version), API Checks (compile, self-tests, shellcheck), Release (attaches the built archive to a published release). A new self-test that needs no hardware goes into the list in `api-checks.yml`.
 - Release: only after the PR is merged into `main` and the user asks for it. Tag the merge commit `v<version>` and create the GitHub release (title = tag, body = that version's `CHANGELOG.md` section without the `## X.Y.Z` heading, marked latest) in one command: `gh release create vX.Y.Z --target main --title vX.Y.Z --notes-file <section.md> --latest`.

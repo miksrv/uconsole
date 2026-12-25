@@ -83,7 +83,7 @@ How the hub (web UI) and the desktop widget look and behave. Follow this when ad
 - Loading: draw what is known ahead at once (the window, its head, the labels and the order of the fields, the layout of the charts) and put a `Skeleton` (`components/ui.tsx`) only where a value will come, about as wide as the value: nothing jumps when the data arrives. `orSkeleton(value, width)` gives the value or its skeleton; `Skeleton block` stands for an area; a chart without data is its own skeleton (`.chart-wait`). A spinner or "Loading…" text is for a whole pane whose shape is not known yet.
 
 - Every action answers. Quick result: a notification. Running: the button shows it is busy. Failed: a notification with the reason, in words the user can act on.
-- Notifications: `useNotify()` or `useToast()` from `components/ui.tsx`. One stack, bottom right, at most four. Success leaves after a few seconds; errors stay longer; things that must not be missed (alert, low battery) stay until closed. One optional action per notification.
+- Notifications: `useNotify()` or `useToast()` from `components/ui.tsx`. One stack, bottom right, at most four. Success leaves after a few seconds; errors stay longer; things that must not be missed (alert, low battery) stay until closed and give way last. Over an open dialog the stack is shown inside it. One optional action per notification.
 - A message about the page itself (a service is off, something is not set up) is a `Notice`, in one of two looks: a card on pages with a margin, or `bar` on full-screen pages (`page fill edge`, like Mesh and ADS-B): a strip the whole width under the head bar, no margin, no rounded corners. Its action (`action`, one button) sits on the right, centred on the title and text.
 - Background events (a mesh message, an alert, low battery) are raised in one place, `components/HubNotifications.tsx`, and not for what the open page already shows.
 - Questions before destructive or disruptive actions go through `useConfirm()`. Never `window.confirm` or `window.alert`.
@@ -99,7 +99,7 @@ How the hub (web UI) and the desktop widget look and behave. Follow this when ad
 - Each kind of thing on the map has its own colour (`COLORS` in `map/colors.ts`); no two layers share one. The same colour is used for its dot in lists and legends.
 - Marks have an edge (white or black, by basemap) so they read on any map, light, dark or a photo. Labels have a halo.
 - A popup is a small card anchored to the place: title, figures, at most a few actions.
-- No attribution control on the screen (private device). Credits for map data are in `README.md`.
+- No attribution control on the screen (private device). Credits for map data are in `README.md` ("Credits").
 
 ## 10. Words
 
