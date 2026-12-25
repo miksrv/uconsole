@@ -65,10 +65,11 @@ export const COORD_FORMATS: { value: CoordFormat; label: string }[] = [
 ]
 
 const dms = (value: number, positive: string, negative: string) => {
-    const abs = Math.abs(value)
-    const d = Math.floor(abs)
-    const m = Math.floor((abs - d) * 60)
-    const s = (abs - d - m / 60) * 3600
+    // rounded first and then divided: never 60.0″
+    const tenths = Math.round(Math.abs(value) * 36000)
+    const d = Math.floor(tenths / 36000)
+    const m = Math.floor((tenths % 36000) / 600)
+    const s = (tenths % 600) / 10
     return `${d}°${String(m).padStart(2, '0')}′${s.toFixed(1).padStart(4, '0')}″${value >= 0 ? positive : negative}`
 }
 
@@ -136,14 +137,22 @@ const fromUtm = (zone: number, south: boolean, easting: number, northing: number
 }
 
 /** Coordinates typed or pasted in any of the hub's formats, latitude first. "12 34" is no place: decimals are needed. */
-export const parseCoord = (text: string): LngLat | undefined => {
+export const parseCoord = (typed: string): LngLat | undefined => {
     let at: LngLat | undefined
-    const plain = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(text)
+    // "(37.77, −122.41)": copied from a text
+    const text = typed.replace(/[−–]/g, '-').replace(/^\s*[([]|[)\]]\s*$/g, '')
+    const plain = /^\s*(-?\d{1,2}(?:\.\d+)?)°?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)°?\s*$/.exec(text)
+    // "N37.77 W122.41", "N37 46.500 W122 25.100": the letter first, as GPS receivers and geocaches write it
+    const part = `(\\d{1,3}(?:\\.\\d+)?)(?:[\\s°]+(\\d{1,2}(?:\\.\\d+)?)['′’]?)?°?`
+    const lettered = new RegExp(`^\\s*([NS])\\s*${part}[\\s,;]+([EW])\\s*${part}\\s*$`, 'i').exec(text)
     const grade = `(\\d{1,3}(?:\\.\\d+)?)\\s*°\\s*(?:(\\d{1,2}(?:\\.\\d+)?)\\s*['′’]\\s*)?(?:(\\d{1,2}(?:\\.\\d+)?)\\s*(?:["″”]|'')\\s*)?`
     const degrees = new RegExp(`^\\s*${grade}([NS])[\\s,;]*${grade}([EW])\\s*$`, 'i').exec(text)
     const metres = /^\s*(\d{1,2})\s?([C-HJ-NP-X])\s+(\d{6})(?:\.\d+)?[\s,]+(\d{1,8})(?:\.\d+)?\s*$/i.exec(text)
     if (plain && text.includes('.')) {
         at = [Number(plain[2]), Number(plain[1])]
+    } else if (lettered && text.includes('.')) {
+        const value = (i: number) => Number(lettered[i]) + Number(lettered[i + 1] ?? 0) / 60
+        at = [value(5) * (/w/i.test(lettered[4]) ? -1 : 1), value(2) * (/s/i.test(lettered[1]) ? -1 : 1)]
     } else if (degrees) {
         const value = (i: number) => Number(degrees[i]) + Number(degrees[i + 1] ?? 0) / 60 + Number(degrees[i + 2] ?? 0) / 3600
         at = [value(5) * (/w/i.test(degrees[8]) ? -1 : 1), value(1) * (/s/i.test(degrees[4]) ? -1 : 1)]

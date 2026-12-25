@@ -135,6 +135,11 @@ def error_text(e: Exception) -> str:
     return str(e)
 
 
+def one_line(text: str) -> str:
+    """What came by radio, without its line breaks: each would make the card taller."""
+    return ' '.join(text.split())
+
+
 def label(text: str = '', css: str = '', xalign: float = 0.0) -> Gtk.Label:
     widget = Gtk.Label(label=text, xalign=xalign)
     widget.set_ellipsize(Pango.EllipsizeMode.END)
@@ -640,9 +645,9 @@ class Widget(Gtk.Window):
         who = 'You' if last.get('direction') == 'out' else last.get('fromShort') or last.get('fromName') or ''
         if mesh['unread']:
             set_tone(self.mesh, 'green')
-            self.mesh.set_text(f"Mesh: {mesh['unread']} new · {who}: {last.get('text', '')}")
+            self.mesh.set_text(one_line(f"Mesh: {mesh['unread']} new · {who}: {last.get('text', '')}"))
         elif last:
-            self.mesh.set_text(f"Mesh: {who}: {last['text']}")
+            self.mesh.set_text(one_line(f"Mesh: {who}: {last['text']}"))
         else:
             self.mesh.set_text('Mesh: listening, no messages yet')
 

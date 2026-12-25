@@ -13,6 +13,7 @@ import { CHANNEL_LINK, type LinkedChannel, parseChannelLink } from './channelLin
 import { DeliveryPopover } from './Delivery'
 import { PRECISIONS, precisionText } from './PrecisionHelp'
 import { openChat } from './openChat'
+import { useMedia } from '../../lib/useMedia'
 import { failText, hopsText } from './util'
 
 const TEXT_MAX_BYTES = 200
@@ -619,7 +620,8 @@ const Composer = React.memo<{
         setError(undefined)
         try {
             const sent = await api.mesh.send(id, text.trim(), replyTo?.id)
-            setText('')
+            // what was typed while it was being sent stays
+            setText((now) => (now === text ? '' : now))
             await onSent(sent.replaces)
         } catch (e) {
             setError((e as Error).message)
@@ -1234,7 +1236,7 @@ export const Chats: React.FC<{
     onNode: (id: string) => void
 }> = ({ status, target, onNode }) => {
     const conversations = usePoll(api.mesh.conversations, 5000)
-    // The chat on the screen is the one in the address (`#/mesh/chats/!6757ad39`, `ch:0`, `old:<name>`), and
+    // The chat on the screen is the one in the address (`#/mesh/chats/!a1b2c3d4`, `ch:0`, `old:<name>`), and
     // picking a chat writes it there. So a link to a chat always changes the address and opens it, also the
     // chat that was open a moment ago ("Message" in a node window). No chat in the address: the first one.
     const selected = target?.id
@@ -1244,6 +1246,7 @@ export const Chats: React.FC<{
     }, [])
     // on a phone the list and the thread are shown one at a time
     const [threadOpen, setThreadOpen] = useState(Boolean(target))
+    const narrow = useMedia('(max-width: 900px)')
     const refreshList = conversations.refresh
     const changed = useCallback(() => void refreshList(), [refreshList])
     const [creating, setCreating] = useState(false)
@@ -1377,7 +1380,8 @@ export const Chats: React.FC<{
                     A direct message starts from a node: Nodes, then Message.
                 </div>
             </nav>
-            {current ? (
+            {/* a thread that is not on the screen is not mounted: it has no height, so it would load every page and count as read */}
+            {narrow && !threadOpen ? null : current ? (
                 <ChannelLinks.Provider value={channelLinks}>
                     <Thread
                         key={current.id}

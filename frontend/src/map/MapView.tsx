@@ -254,6 +254,7 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
     const [lon, lat] = at
+    const opened = useRef<{ move: (at: LngLat) => void }>(undefined)
 
     useEffect(() => {
         // each popup sets its own width (.popup, .hazard-popup...): no cap here
@@ -311,7 +312,26 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
         }
         const watcher = new ResizeObserver(fitIn)
         watcher.observe(node)
+        // moved, not made again: a new popup takes the keyboard focus, and an aircraft moves every 3 seconds
+        opened.current = {
+            move: (to) => {
+                const now = popup.getLngLat()
+                if (now.lng === to[0] && now.lat === to[1]) {
+                    return
+                }
+                popup.options.anchor = undefined
+                popup.setLngLat(to)
+                map.off('moveend', keepSide)
+                if (map.isMoving()) {
+                    map.once('moveend', keepSide)
+                } else {
+                    keepSide()
+                }
+                fitIn()
+            }
+        }
         return () => {
+            opened.current = undefined
             watcher.disconnect()
             window.clearTimeout(settle)
             map.off('moveend', keepSide)
@@ -319,7 +339,9 @@ export const MapPopup: React.FC<{ at: LngLat; onClose: () => void; children: Rea
             popup.off('close', closed)
             popup.remove()
         }
-    }, [map, node, lon, lat])
+    }, [map, node]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => opened.current?.move([lon, lat]), [lon, lat])
 
     return createPortal(children, node)
 }

@@ -64,7 +64,7 @@ export const usePage = (): Page => {
 
 const subFromHash = (): string => window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/')[1] ?? ''
 
-/** What follows the tab in the address when the page was opened (`#/mesh/nodes/!6757ad39` -> "!6757ad39"): a link to one thing. */
+/** What follows the tab in the address when the page was opened (`#/mesh/nodes/!a1b2c3d4` -> "!a1b2c3d4"): a link to one thing. */
 const hashDetail = (): string | undefined => decodeURIComponent(window.location.hash.split('?')[0].split('/')[3] ?? '') || undefined
 
 /** The same, followed while the page is open: a link to a node or a chat can arrive at any time. */

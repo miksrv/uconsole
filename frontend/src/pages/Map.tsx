@@ -633,7 +633,15 @@ export const MapPage: React.FC = () => {
         if (!map) {
             return
         }
-        const click = (e: MapMouseEvent) => onClick.current(e)
+        // press and hold on a touch screen does what the right button does; the click that some browsers send
+        // when the finger goes up must not close the popup it opened
+        let hold = 0
+        let heldAt = 0
+        const click = (e: MapMouseEvent) => {
+            if (Date.now() - heldAt > 700) {
+                onClick.current(e)
+            }
+        }
         const moved = () => {
             const c = map.getCenter()
             update({
@@ -658,20 +666,50 @@ export const MapPage: React.FC = () => {
         // right button: down and up on the same spot (a right drag rotates the map, no popup then)
         const canvas = map.getCanvasContainer()
         let down: { x: number; y: number } | undefined
+        let finger: { x: number; y: number } | undefined
+        let held = false
+        const openAt = (x: number, y: number) => {
+            const rect = canvas.getBoundingClientRect()
+            const point = new maplibregl.Point(x - rect.left, y - rect.top)
+            onContext.current({ point, lngLat: map.unproject(point) })
+        }
         const pointerDown = (e: PointerEvent) => {
+            window.clearTimeout(hold)
             down = e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined
+            // a second finger is a zoom; a finger on a popup or a button is theirs
+            if (e.pointerType !== 'mouse' && e.isPrimary && e.button === 0 && e.target === map.getCanvas()) {
+                finger = { x: e.clientX, y: e.clientY }
+                hold = window.setTimeout(() => {
+                    held = true
+                    openAt(e.clientX, e.clientY)
+                }, 500)
+            }
+        }
+        const pointerMove = (e: PointerEvent) => {
+            if (finger && Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > 8) {
+                pointerGone()
+            }
+        }
+        const pointerGone = () => {
+            window.clearTimeout(hold)
+            finger = undefined
         }
         const pointerUp = (e: PointerEvent) => {
+            pointerGone()
+            if (held) {
+                held = false
+                heldAt = Date.now()
+            }
             if (e.button !== 2 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) {
                 return
             }
             down = undefined
-            const rect = canvas.getBoundingClientRect()
-            const point = new maplibregl.Point(e.clientX - rect.left, e.clientY - rect.top)
-            onContext.current({ point, lngLat: map.unproject(point) })
+            openAt(e.clientX, e.clientY)
         }
         const noMenu = (e: Event) => e.preventDefault()
         canvas.addEventListener('pointerdown', pointerDown)
+        canvas.addEventListener('pointermove', pointerMove)
+        canvas.addEventListener('pointercancel', pointerGone)
         canvas.addEventListener('pointerup', pointerUp)
         canvas.addEventListener('contextmenu', noMenu)
         map.on('click', click)
@@ -680,6 +718,9 @@ export const MapPage: React.FC = () => {
         return () => {
             cancelAnimationFrame(frame)
             canvas.removeEventListener('pointerdown', pointerDown)
+            window.clearTimeout(hold)
+            canvas.removeEventListener('pointermove', pointerMove)
+            canvas.removeEventListener('pointercancel', pointerGone)
             canvas.removeEventListener('pointerup', pointerUp)
             canvas.removeEventListener('contextmenu', noMenu)
             map.off('click', click)
@@ -834,7 +875,12 @@ export const MapPage: React.FC = () => {
         }
     }
 
+    const saving = useRef(false)
     const savePoint = async (at: LngLat, name: string) => {
+        if (saving.current) {
+            return // a double tap is one point
+        }
+        saving.current = true
         try {
             const place = await api.places.create({
                 kind: 'point',
@@ -846,6 +892,8 @@ export const MapPage: React.FC = () => {
             setPopup({ kind: 'place', at, id: place.id })
         } catch (e) {
             toast((e as Error).message, 'error')
+        } finally {
+            saving.current = false
         }
     }
 
@@ -1436,7 +1484,7 @@ export const MapPage: React.FC = () => {
                 </Button>
             </div>
 
-            {sensorId !== undefined && !tool && (
+            {sensorId !== undefined && !tool && !route.picking && (
                 <SensorPlacesBar
                     shown={sensorShown}
                     loading={sensorLoading}
@@ -1444,7 +1492,8 @@ export const MapPage: React.FC = () => {
                 />
             )}
 
-            {!tool && sensorId === undefined && (
+            {/* while a start is picked the next click on the map is one: the bar that says so stays */}
+            {!tool && (sensorId === undefined || route.picking) && (
                 <RouteBar
                     route={route}
                     guide={guide}

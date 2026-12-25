@@ -138,15 +138,37 @@ const SOUNDS: Record<SoundName, () => Float32Array<ArrayBuffer>> = {
 
 const made = new Map<SoundName, AudioBuffer>()
 
-/** Plays a sound; returns what stops it (closing a siren's notification). */
+/**
+ * Plays a sound; returns what stops it (closing a siren's notification). The clock of a page nobody touched yet
+ * stands still: what is started there would wait, and all of it would sound at the first click. So a sound is
+ * started only if the page may play it now.
+ */
 const play = (name: SoundName): (() => void) => {
     const c = audio()
     if (!c) {
         return () => undefined
     }
-    if (c.state === 'suspended') {
-        void c.resume()
+    if (c.state === 'running') {
+        return start(c, name)
     }
+    const asked = Date.now()
+    let stop: (() => void) | undefined
+    let closed = false
+    c.resume().then(
+        () => {
+            if (!closed && Date.now() - asked < 1000) {
+                stop = start(c, name)
+            }
+        },
+        () => undefined
+    )
+    return () => {
+        closed = true
+        stop?.()
+    }
+}
+
+const start = (c: AudioContext, name: SoundName): (() => void) => {
     let buffer = made.get(name)
     if (!buffer) {
         const samples = SOUNDS[name]()
