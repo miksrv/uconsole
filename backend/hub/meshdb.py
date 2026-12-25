@@ -292,9 +292,7 @@ def status(db: sqlite3.Connection) -> dict:
     summary, mutes = unread_summary(db, me), muted(db)
     last_dict = None
     if last:
-        last_dict = message_dict(row=last, names=_names_of(db, last['from_id']))
-        last_dict['muted'] = last['conversation'] in mutes
-        last_dict['mention'] = _is_mention(last, _mention_test(db, me), _my_packets(db, last['conversation']))
+        last_dict = _told_message(db, last, me, mutes)
     return {
         'daemon': alive,
         'connected': alive and bool(get_state(db, 'connected', False)),
@@ -306,8 +304,27 @@ def status(db: sqlite3.Connection) -> dict:
         # every unread message, muted chats included: the sidebar's count (gray while nothing above asks for attention)
         'unreadAll': sum(s['unread'] for s in summary.values()),
         'last': last_dict,
+        'attention': _attention(db, last_dict, me, mutes),
         'requests': requests(db),
     }
+
+
+def _told_message(db: sqlite3.Connection, row: sqlite3.Row, me: dict | None, mutes: set[str]) -> dict:
+    mine = _my_packets(db, row['conversation'])
+    return {**message_dict(row=row, names=_names_of(db, row['from_id'])), 'muted': row['conversation'] in mutes,
+            'mention': _is_mention(row, _mention_test(db, me), mine), 'replyToMe': row['reply_id'] in mine}
+
+
+def _attention(db: sqlite3.Connection, last: dict | None, me: dict | None, mutes: set[str]) -> dict | None:
+    """The newest message a page notifies of: not of a muted chat, unless it answers or names us. `last` alone
+    would hide a direct message behind a muted channel's one that came right after it."""
+    if last is None or not last['muted'] or last['mention']:
+        return last
+    for row in db.execute("SELECT * FROM messages WHERE direction = 'in' AND emoji = 0 ORDER BY id DESC LIMIT 20").fetchall():
+        message = _told_message(db, row, me, mutes)
+        if not message['muted'] or message['mention']:
+            return message
+    return None
 
 
 def requests(db: sqlite3.Connection, minutes: float = 15) -> list[dict]:
@@ -483,6 +500,7 @@ def messages(db: sqlite3.Connection, conversation: str, before: int | None, limi
     names_me, mine = _mention_test(db), _my_packets(db, conversation)
     for m, r in zip(result, rows):
         m['mention'] = _is_mention(r, names_me, mine)
+        m['replyToMe'] = r['reply_id'] in mine
 
     # reactions sit under the message they answer; a reply shows a line of what it answers
     by_packet = {m['packetId']: m for m in result if m['packetId']}
@@ -676,7 +694,7 @@ def node_page(db: sqlite3.Connection, q: str, which: str, sort: str, down: bool,
     text = q.strip().lower()
 
     def keep(n):
-        if text and text not in f"{n['long_name']} {n['short_name']} {n['id']} {n['hw']} {n['role']}".lower():
+        if text and text not in ' '.join(str(n[k] or '') for k in ('long_name', 'short_name', 'id', 'hw', 'role')).lower():
             return False
         if which == 'day':
             return (n['last_heard'] or 0) > now - 86400
@@ -825,10 +843,11 @@ def stats(db: sqlite3.Connection, hours: float, me_pos: dict | None) -> dict:
     now = time.time()
     since = now - hours * 3600
     bucket = 3600 if hours <= 48 else 86400
+    shift = time.localtime(now).tm_gmtoff if bucket == 86400 else 0  # days of the device's clock, not of UTC
     series: dict[int, dict[str, int]] = {}
     ports: dict[str, int] = {}
-    for r in db.execute("SELECT CAST(time / ? AS INTEGER) AS b, port, COUNT(*) AS n FROM packets "
-                        "WHERE time >= ? AND direction = 'in' GROUP BY b, port", (bucket, since)):
+    for r in db.execute("SELECT CAST((time + ?) / ? AS INTEGER) AS b, port, COUNT(*) AS n FROM packets "
+                        "WHERE time >= ? AND direction = 'in' GROUP BY b, port", (shift, bucket, since)):
         series.setdefault(r['b'], {})[r['port'] or 'UNKNOWN'] = r['n']
         ports[r['port'] or 'UNKNOWN'] = ports.get(r['port'] or 'UNKNOWN', 0) + r['n']
     hops = {r['hops']: r['n'] for r in db.execute(
@@ -882,7 +901,7 @@ def stats(db: sqlite3.Connection, hours: float, me_pos: dict | None) -> dict:
 
     return {
         'hours': hours, 'bucket': bucket,
-        'series': [{'t': b * bucket, 'ports': counts} for b, counts in sorted(series.items())],
+        'series': [{'t': b * bucket - shift, 'ports': counts} for b, counts in sorted(series.items())],
         'ports': ports, 'hops': hops, 'talkers': talkers, 'relays': relays,
         'totals': {k: totals[k] or 0 for k in totals.keys()},
         'records': records,

@@ -19,6 +19,7 @@ import signal
 import threading
 import time
 
+from google.protobuf.message import DecodeError
 from meshtastic.protobuf import apponly_pb2, channel_pb2, mesh_pb2, portnums_pb2, telemetry_pb2
 from meshtastic.tcp_interface import TCPInterface
 from pubsub import pub
@@ -575,8 +576,9 @@ class MeshDaemon:
         # a broadcast has nobody to confirm it: being repeated is all it gets
         self.db.execute(
             "UPDATE messages SET status = CASE WHEN ? = 'relayed' AND to_id = ? THEN 'delivered' ELSE ? END "
-            "WHERE direction = 'out' AND packet_id = ? AND status IN ('sent', 'relayed')",
-            (status, meshdb.BROADCAST_ID, status, request))
+            "WHERE direction = 'out' AND packet_id = ? AND (status IN ('sent', 'relayed') "
+            "OR (? = 'delivered' AND status LIKE 'failed:%'))",  # a confirmation that came after the radio gave up
+            (status, meshdb.BROADCAST_ID, status, request, status))
         if reason != 'NONE':
             return
         if sender == self.me_num:
@@ -722,7 +724,9 @@ class MeshDaemon:
                 result, status = handler(**json.loads(row['args'])), 'done'
                 log.info('command %s: done', row['kind'])
             except (Exception, SystemExit) as e:
-                result, status = str(e) or type(e).__name__, 'error'
+                # the library ends the program where it does not agree: its code says nothing
+                result = 'The Meshtastic library did not accept it' if isinstance(e, SystemExit) else str(e) or type(e).__name__
+                status = 'error'
                 log.warning('command %s failed: %s', row['kind'], result)
             with self.lock:
                 self.db.execute('UPDATE commands SET status = ?, result = ? WHERE id = ? AND status = ?',
@@ -787,8 +791,19 @@ class MeshDaemon:
 
     def cmd_channel_set(self, name: str, key: str = 'default', index: int | None = None,
                         uplink: bool = False, downlink: bool = False, precision: int | None = None):
+        # everything is checked before the library's copy of the channel is touched: that copy is what is shown
         if precision is not None and not 0 <= int(precision) <= 32:
             raise ValueError('Position precision is 0 to 32 bits')
+        if len(name.encode()) > 11:
+            raise ValueError('A channel name is at most 11 bytes')
+        psk = None
+        if key not in ('default', 'none', 'random', 'keep'):
+            try:
+                psk = base64.b64decode(key, validate=True)
+            except ValueError:
+                psk = b''
+            if len(psk) not in (1, 16, 32):
+                raise ValueError('A key is 16 or 32 bytes in base64')
         node = self.iface.localNode
         if index is None:
             channel = node.getDisabledChannel()
@@ -801,8 +816,6 @@ class MeshDaemon:
             channel = node.getChannelByChannelIndex(index)
             if channel is None or not channel.role:
                 raise ValueError('No such channel')
-        if len(name.encode()) > 11:
-            raise ValueError('A channel name is at most 11 bytes')
         channel.settings.name = name
         if key == 'default':
             channel.settings.psk = b'\x01'
@@ -810,10 +823,7 @@ class MeshDaemon:
             channel.settings.psk = b''
         elif key == 'random':
             channel.settings.psk = os.urandom(32)
-        elif key != 'keep':
-            psk = base64.b64decode(key)
-            if len(psk) not in (1, 16, 32):
-                raise ValueError('A key is 16 or 32 bytes in base64')
+        elif psk:
             channel.settings.psk = psk
         channel.settings.uplink_enabled = bool(uplink)
         channel.settings.downlink_enabled = bool(downlink)
@@ -846,15 +856,41 @@ class MeshDaemon:
             for moved in range(index + 1, 8):
                 self.db.execute('UPDATE messages SET conversation = ?, channel = ? WHERE conversation = ?',
                                 (f'ch:{moved - 1}', moved - 1, f'ch:{moved}'))
+            mutes = meshdb.muted(self.db) - {f'ch:{index}'}
+            after = {f'ch:{n}': f'ch:{n - 1}' for n in range(index + 1, 8)}
+            meshdb.set_state(self.db, 'muted', sorted(after.get(m, m) for m in mutes))
         self.publish_channels()
         self.publish_config()
         return {'archived': f'old:{name}'}
 
     def cmd_channel_import(self, url: str):
-        self.iface.localNode.setURL(url, addOnly=True)
+        """Adds the channels of a shared link to free slots. Not through the library's setURL: that one also sends
+        the link's radio settings (region, preset) to the node, which must stay as they are."""
+        shared = apponly_pb2.ChannelSet()
+        try:
+            code = url.split('#', 1)[1].strip()
+            shared.ParseFromString(base64.urlsafe_b64decode(code + '=' * (-len(code) % 4)))
+        except (IndexError, ValueError, DecodeError):
+            raise ValueError('This is not a link with Meshtastic channels')
+        node = self.iface.localNode
+        known = {c.settings.name for c in node.channels or [] if c.role}
+        fresh = [s for s in shared.settings if s.name and s.name not in known]
+        if not fresh:
+            raise ValueError('The link has no channels that are not here already')
+        added = []
+        for settings in fresh:
+            channel = node.getDisabledChannel()
+            if channel is None:
+                break
+            channel.settings.CopyFrom(settings)
+            channel.role = channel_pb2.Channel.Role.SECONDARY
+            node.writeChannel(channel.index)
+            added.append(settings.name)
         self.publish_channels()
         self.publish_config()
-        return {}
+        if len(added) < len(fresh):
+            raise ValueError(f'All 8 channels are in use now: {len(fresh) - len(added)} of {len(fresh)} did not fit')
+        return {'added': added}
 
     def cmd_traceroute(self, node: str):
         known = (self.iface.nodes or {}).get(node, {})
@@ -890,11 +926,11 @@ class MeshDaemon:
             data.id, data.long_name, data.short_name = self.me_id, mine.get('longName', ''), mine.get('shortName', '')
         else:
             raise ValueError(f'Unknown request: {what}')
-        packet = self.iface.sendData(data, destinationId=node, portNum=port, wantResponse=True, channelIndex=channel)
-        self.log_sent(packet.id, node, portnums_pb2.PortNum.Name(port), channel, 'request')
-        with self.lock:
+        with self.lock:  # held from the send: the answer must find the row
+            packet = self.iface.sendData(data, destinationId=node, portNum=port, wantResponse=True, channelIndex=channel)
             self.db.execute('INSERT OR REPLACE INTO requests (packet_id, time, node, what, channel) VALUES (?, ?, ?, ?, ?)',
                             (packet.id, time.time(), node, what, channel))
+        self.log_sent(packet.id, node, portnums_pb2.PortNum.Name(port), channel, 'request')
         return {'channel': channel}
 
     def on_request_answer(self, request: int, port: str, decoded: dict, mine: bool, summary: str | None, now: float):
