@@ -377,6 +377,30 @@ def _is_mention(row, names_me, mine: set[int]) -> bool:
     return (row['reply_id'] is not None and row['reply_id'] in mine) or names_me(row['text'])
 
 
+def incoming(db: sqlite3.Connection, rows) -> list[dict]:
+    """What each incoming message (a row of `messages`) is to the user, for whatever tells of new messages (the
+    journal with its sounds, the teletype): {row, key, name, channel, mention, reply, muted}. `name`: who sent it;
+    `channel`: the chat's name, None for a direct message; `mention`: it answers one of ours (`reply`) or names us;
+    `muted`: its chat is muted, where only a mention is told."""
+    if not rows:
+        return []
+    names_me, mutes = _mention_test(db), muted(db)
+    channels = {c['index']: c['name'] for c in get_state(db, 'channels', [])}
+    mine: dict[str, set[int]] = {}
+    told = []
+    for r in rows:
+        key = r['conversation']
+        if key not in mine:
+            mine[key] = _my_packets(db, key)
+        sender = _names_of(db, r['from_id']).get(r['from_id'], {})
+        told.append({
+            'row': r, 'key': key, 'name': sender.get('long') or sender.get('short') or r['from_id'] or 'Unknown node',
+            'channel': None if key.startswith('dm:') else channels.get(r['channel'], f"channel {r['channel']}") if key.startswith('ch:') else key[4:],
+            'mention': _is_mention(r, names_me, mine[key]), 'reply': r['reply_id'] is not None and r['reply_id'] in mine[key],
+            'muted': key in mutes})
+    return told
+
+
 def unread_summary(db: sqlite3.Connection, me: dict | None = None) -> dict[str, dict]:
     """Per conversation with unread messages: how many, how many of them are mentions, the first unread id."""
     rows = db.execute("SELECT id, conversation, direction, text, reply_id FROM messages "

@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import signal
+import sqlite3
 import threading
 import time
 
@@ -30,6 +31,8 @@ from .meshdb import node_id
 
 HOST = '127.0.0.1'
 NODES_SYNC_SECONDS = 60
+CLOCK_SETTLE_SECONDS = 20   # after the connection the radio hands over old packets: not used to read its clock
+CLOCK_PACKETS = 12          # the radio's clock is read from this many last packets
 POLL_SECONDS = 0.5
 HEARTBEAT_SECONDS = 10
 PRUNE_SECONDS = 3600
@@ -167,6 +170,9 @@ class MeshDaemon:
         self.stop = threading.Event()
         # num -> when it was heard, and when it was heard with no hop in between
         self.known: dict[int, dict] = {}
+        self.radio_ahead: float | None = None    # how far the radio's clock is ahead of the device's (radio_time)
+        self.clock_seen: list[float] = []        # rxTime - now of the last packets (see handle)
+        self.connected_at = 0.0
         self.traces: dict[int, int] = {}  # packet id of a traceroute -> its row
         self.last_position: dict[str, tuple] = {}
         self.synced: dict[str, tuple] = {}  # node rows as last written by sync_nodes
@@ -176,8 +182,28 @@ class MeshDaemon:
 
     # connection ---------------------------------------------------------------
 
+    def repair_times(self):
+        """Messages dated by the radio's clock while it ran wrong get the time their packet was logged at
+        (the packets of the last two weeks are kept; older messages stay as they are)."""
+        logged: dict[tuple, float] = {}
+        for r in self.db.execute("SELECT packet_id, from_id, MIN(time) AS time FROM packets "
+                                 "WHERE direction = 'in' AND port = 'TEXT_MESSAGE_APP' GROUP BY packet_id, from_id"):
+            logged[(r['packet_id'], r['from_id'])] = r['time']
+        moved = 0
+        for r in self.db.execute("SELECT id, packet_id, from_id, rx_time FROM messages WHERE direction = 'in'").fetchall():
+            at = logged.get((r['packet_id'], r['from_id']))
+            if at is not None and abs(r['rx_time'] - at) > 300:
+                self.db.execute('UPDATE messages SET rx_time = ? WHERE id = ?', (at, r['id']))
+                moved += 1
+        if moved:
+            log.info('%d messages got the time of the device instead of the radio\'s', moved)
+
     def run(self):
         backoff = 2
+        try:
+            self.repair_times()
+        except sqlite3.Error as e:
+            log.warning('message times were not repaired: %s', e)
         while not self.stop.is_set():
             try:
                 log.info('connecting to meshtasticd at %s', HOST)
@@ -227,6 +253,7 @@ class MeshDaemon:
             self.stop.wait(POLL_SECONDS)
 
     def on_connected(self):
+        self.connected_at, self.clock_seen, self.radio_ahead = time.time(), [], None
         info = self.iface.getMyNodeInfo() or {}
         user = info.get('user', {})
         self.me_num = info.get('num')
@@ -244,7 +271,7 @@ class MeshDaemon:
         now = time.time()
         with self.lock:  # the reader thread walks `known` for every relayed packet
             for n in list((self.iface.nodes or {}).values()):  # copies: the reader thread adds nodes meanwhile
-                heard = n.get('lastHeard')
+                heard = self.radio_time(n.get('lastHeard'), now)
                 if n.get('num') and heard and n['num'] not in self.known:
                     self.known[n['num']] = {'heard': heard, 'direct': heard if n.get('hopsAway') == 0 else 0}
         log.info('%d nodes known, %d heard in the last day', len(self.known),
@@ -362,8 +389,24 @@ class MeshDaemon:
             return fits[0]
         return None
 
+    def radio_time(self, when: float | None, now: float | None = None) -> float | None:
+        """A time the radio gave (`lastHeard` of its node list) by the device's clock. meshtasticd keeps a clock of
+        its own, set from the mesh: on 2026-12-27 it ran 28 hours ahead, and every node was "heard tomorrow".
+        None until a packet has shown how far the two clocks are apart."""
+        if not when or self.radio_ahead is None:
+            return None
+        return min(when - self.radio_ahead, now or time.time())
+
     def handle(self, packet: dict):
         now = time.time()
+        # The radio hands over, at the connection, packets it received while nobody listened: their rxTime is old
+        # and says nothing of its clock. So the first seconds are left out, and of the last packets the one that
+        # looks newest counts (a packet can only come late, never early).
+        if packet.get('rxTime') and now - self.connected_at > CLOCK_SETTLE_SECONDS:
+            self.clock_seen = (self.clock_seen + [packet['rxTime'] - now])[-CLOCK_PACKETS:]
+            ahead = max(self.clock_seen)
+            # to the minute: the node list is written again only when it changed, and a second of jitter would change all of it
+            self.radio_ahead = round(ahead / 60) * 60.0 if abs(ahead) > 120 else 0.0
         decoded = packet.get('decoded') or {}
         port = decoded.get('portnum') or ('ENCRYPTED' if packet.get('encrypted') else 'UNKNOWN')
         from_num, to_num = packet.get('from'), packet.get('to')
@@ -490,10 +533,12 @@ class MeshDaemon:
             conversation = f'dm:{from_id}'
         else:
             return text[:80]  # between two other nodes: logged, not a chat of ours
+        # `now`, the device's clock, not the packet's rxTime: meshtasticd keeps a clock of its own, set from the mesh,
+        # and on 2026-12-27 it was 28 hours ahead (every message was dated tomorrow)
         self.db.execute(
             "INSERT OR IGNORE INTO messages (packet_id, rx_time, direction, from_id, to_id, channel, conversation, "
             "text, snr, rssi, hops, via_mqtt, reply_id, emoji, read) VALUES (?, ?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (packet.get('id'), packet.get('rxTime') or now, from_id, to_id, channel, conversation, text,
+            (packet.get('id'), now, from_id, to_id, channel, conversation, text,
              snr, rssi, hops, int(via_mqtt), decoded.get('replyId'), emoji, emoji))
         log.info('message %s from %s: %r', conversation, from_id, text[:80])
         return text[:80]
@@ -615,12 +660,12 @@ class MeshDaemon:
             user, pos, metrics = n.get('user', {}), n.get('position', {}), n.get('deviceMetrics', {})
             rows.append((
                 user.get('id') or nid, n.get('num'), user.get('longName'), user.get('shortName'),
-                user.get('hwModel'), user.get('role', 'CLIENT') if user else None, n.get('lastHeard'),
+                user.get('hwModel'), user.get('role', 'CLIENT') if user else None, self.radio_time(n.get('lastHeard')),
                 n.get('snr') if n.get('hopsAway') == 0 else None, n.get('hopsAway'),
                 pos.get('latitude'), pos.get('longitude'), pos.get('altitude'),
                 metrics.get('batteryLevel'), metrics.get('voltage'), metrics.get('channelUtilization'),
                 metrics.get('airUtilTx'), int(bool(user.get('publicKey'))), int(bool(n.get('isFavorite'))),
-                int(bool(n.get('isIgnored'))), n.get('lastHeard'), pos.get('precisionBits'),
+                int(bool(n.get('isIgnored'))), self.radio_time(n.get('lastHeard')), pos.get('precisionBits'),
             ))
         # the node's database rarely changes: only the rows that did are written (SD card, CPU)
         rows = [row for row in rows if self.synced.get(row[0]) != row]
@@ -638,6 +683,11 @@ class MeshDaemon:
         self.synced.update((row[0], row) for row in rows)
 
     def _write_nodes(self, rows: list[tuple]) -> None:
+        ahead = self.radio_ahead or 0.0
+        if ahead:
+            # rows written while the radio's clock was trusted: a time in the future is certainly one of them
+            self.db.execute('UPDATE nodes SET last_heard = last_heard - ? WHERE last_heard > ?', (ahead, time.time() + 120))
+            self.db.execute('UPDATE nodes SET first_seen = first_seen - ? WHERE first_seen > ?', (ahead, time.time() + 120))
         self.db.executemany("""
             INSERT INTO nodes (id, num, long_name, short_name, hw, role, last_heard, snr, hops,
                                lat, lon, alt, battery, voltage, channel_util, air_util, has_key, favorite, ignored,
@@ -649,7 +699,9 @@ class MeshDaemon:
                 short_name = COALESCE(excluded.short_name, short_name),
                 hw = COALESCE(excluded.hw, hw),
                 role = COALESCE(excluded.role, role),
-                last_heard = MAX(COALESCE(excluded.last_heard, 0), COALESCE(last_heard, 0)),
+                -- a stored time that is the radio's own, uncorrected (as far ahead as its clock is), gives way
+                last_heard = CASE WHEN excluded.last_heard IS NOT NULL AND ABS(COALESCE(last_heard, 0) - excluded.last_heard - ?) < 300
+                                  THEN excluded.last_heard ELSE MAX(COALESCE(excluded.last_heard, 0), COALESCE(last_heard, 0)) END,
                 snr = COALESCE(snr, excluded.snr),
                 hops = COALESCE(hops, excluded.hops),
                 lat = COALESCE(excluded.lat, lat),
@@ -664,7 +716,7 @@ class MeshDaemon:
                 ignored = excluded.ignored,
                 first_seen = COALESCE(first_seen, excluded.first_seen),
                 pos_precision = CASE WHEN excluded.lat IS NULL THEN pos_precision ELSE excluded.pos_precision END
-        """, rows)
+        """, [row + (ahead,) for row in rows])
         self.db.execute('UPDATE nodes SET last_heard = NULL WHERE last_heard = 0')
 
     # outgoing -----------------------------------------------------------------

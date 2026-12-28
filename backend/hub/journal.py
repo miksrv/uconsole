@@ -368,33 +368,22 @@ class Watcher:
         if not rows:
             set_state('mesh_id', cursor)
             return
-        names_me = meshdb._mention_test(db)
-        mutes = meshdb.muted(db)
-        channels = {c['index']: c['name'] for c in meshdb.get_state(db, 'channels', [])}
-        mine: dict[str, set[int]] = {}
-        for r in rows:
-            key = r['conversation']
-            if key not in mine:
-                mine[key] = meshdb._my_packets(db, key)
-            mention = meshdb._is_mention(r, names_me, mine[key])
-            sender = meshdb._names_of(db, r['from_id']).get(r['from_id'], {})
-            name = sender.get('long') or sender.get('short') or r['from_id'] or 'Unknown node'
+        for one in meshdb.incoming(db, rows):
+            r, key, name, channel, mention = one['row'], one['key'], one['name'], one['channel'], one['mention']
             # the rest of a channel's chatter is told, not recorded: a chime on the device as in the browser
             # (user's rule 2026-12-19: both sound alike; a muted channel sounds only for a reply to us or our name)
-            if not key.startswith('dm:') and not mention:
-                if key not in mutes and r['rx_time'] > time.time() - NEWS_AGE:
-                    channel = channels.get(r['channel'], f"channel {r['channel']}") if key.startswith('ch:') else key[4:]
+            if channel is not None and not mention:
+                if not one['muted'] and r['rx_time'] > time.time() - NEWS_AGE:
                     tell('mesh', 'notice', f'{name} in {channel}', r['text'], f'#/mesh/chats/{key}', sound='message')
                 continue
-            if key.startswith('dm:'):
+            if channel is None:
                 title, level, link = f'{name}: direct message', 'notice', f'#/mesh/chats/{key[3:]}'
             else:
-                channel = channels.get(r['channel'], f"channel {r['channel']}") if key.startswith('ch:') else key[4:]
-                title = f"{name} {'replied to you' if r['reply_id'] in mine[key] else 'mentioned you'} in {channel}"
+                title = f"{name} {'replied to you' if one['reply'] else 'mentioned you'} in {channel}"
                 level, link = 'notice', f'#/mesh/chats/{key}'
             # a muted chat is quiet, except for a reply to us or our name in it (the same rule as in the browser)
             add('mesh', level, title, r['text'], link, key=f"mesh:{r['id']}", when=r['rx_time'],
-                quiet=key in mutes and not mention)
+                quiet=one['muted'] and not mention)
         set_state('mesh_id', rows[-1]['id'])
 
     # NOAA: every alert the watcher stored
