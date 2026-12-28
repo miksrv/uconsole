@@ -368,8 +368,9 @@ strong {
         padding-top: 5px;
         padding-bottom: 5px;
     }
+    /* fifteen items and two section names in 720 px (Labels shows while a printer is on) */
     .nav .section {
-        padding: 10px 10px 4px;
+        padding: 6px 10px 2px;
     }
 }
 .sidebar .foot {
@@ -1865,6 +1866,61 @@ dialog.modal[open] {
     padding: 12px 20px;
     border-top: 1px solid var(--border);
     background: var(--surface-2);
+}
+/* The preview of a printed strip: the paper is white in both themes, its dots are shown one to one. */
+dialog.modal.print-dialog {
+    width: min(448px, calc(100vw - 16px));
+}
+.print-paper {
+    background: var(--surface-3);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    /* one height for the wait and for any strip: the window does not jump when the strip comes */
+    height: min(64vh, 620px);
+    padding: 12px 0;
+    overflow-y: auto;
+}
+/* The strip on its way: a sheet of its width, shimmering, in the place the strip will take. */
+.print-paper .skeleton {
+    align-self: stretch;
+    width: 384px;
+    max-width: calc(100% - 16px);
+    height: auto;
+    border-radius: 0;
+    background: var(--surface-2);
+}
+.print-paper img {
+    width: 384px;
+    max-width: calc(100% - 16px);
+    background: #fff; /* paper */
+    box-shadow: var(--shadow);
+    image-rendering: pixelated;
+}
+/* The teletype's choices: dimmed while it is off as a whole. */
+.teletype-off .setting-row {
+    opacity: 0.55;
+}
+.teletype-note {
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+}
+/* Whether the printer answered: one line under the paper, of one height whatever it says. */
+.print-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    padding: 6px 20px;
+    border-top: 1px solid var(--border);
+}
+.print-link.failed {
+    color: var(--red);
+}
+.print-paper .notice {
+    margin: 0 16px;
+    align-self: center;
 }
 /* The confirming button of a destructive question is filled: the one red thing on the screen. */
 .modal-foot .btn.danger {
@@ -6568,5 +6624,540 @@ dialog.modal.wide.track-settings-dialog {
         flex: none;
         height: 280px;
         border-bottom: 1px solid var(--border);
+    }
+}
+
+/* Labels: an editor of the user's own strips, laid out like a text editor and filling the page: no page head
+   and no cards. The bars on top, under them the grey desk with the sheet one types on, at the right a panel
+   down to the bottom (the label as a whole, then the settings of the picked element). */
+.page.fill.labels {
+    padding: 0;
+}
+/* under the bars: the desk and, inside the same area, the panel */
+.labels-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+/* the window a place of a map is chosen in */
+.label-map-pick {
+    height: min(60vh, 460px);
+    display: flex;
+}
+.label-map-pick > * {
+    flex: 1;
+    min-width: 0;
+}
+.label-map-dot {
+    width: 18px;
+    height: 18px;
+    border: 4px solid var(--blue);
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+}
+/* the list of blocks under the Block button: icon and word from the left */
+.label-menu button {
+    justify-content: flex-start;
+    min-height: 30px;
+    gap: 8px;
+    font-size: 13px;
+}
+/* controls side by side on one line of the panel: one height, the width shared; an icon stays a square */
+.label-line {
+    display: flex;
+    gap: 8px;
+}
+.label-line > * {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.label-line > .btn.icon-only {
+    flex: none;
+}
+.label-line > :is(input, select) {
+    height: var(--btn-h, 32px);
+}
+.labels-panel {
+    width: 360px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+}
+.labels-panel-part + .labels-panel-part {
+    border-top: 1px solid var(--border);
+}
+.label-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.label-bar {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+/* everything in a bar is one height: the buttons, the lists, the groups */
+.label-bar > .btn,
+.label-bar select.filter {
+    height: 30px;
+    min-height: 0;
+}
+.label-bar select.label-bar-face {
+    width: 104px;
+}
+.label-bar select.label-bar-size {
+    width: 72px;
+}
+.label-bar-end {
+    margin-left: auto;
+}
+/* buttons that belong together (bold, italic...; the three sides): one shape */
+.label-bar-group {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+.label-bar-group > .btn.btn {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    height: 28px;
+    width: 28px;
+    padding: 0;
+}
+.label-bar-group > .btn + .btn {
+    border-left: 1px solid var(--border);
+}
+.label-bar-group > .btn.on {
+    background: var(--ink);
+    color: var(--on-ink);
+}
+/* The desk the sheet lies on. The sheet is paper: white in both themes, as wide as the printer's 384 dots. */
+.label-desk {
+    flex: 1;
+    min-height: 0;
+    background: var(--surface-3);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 24px 0 48px;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+.label-sheet {
+    position: relative;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 48px;
+    background: #fff; /* paper */
+    color: #000;
+    box-shadow: var(--shadow);
+}
+/* the frame of the label, close to how the printer draws it */
+.label-sheet::before {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    pointer-events: none;
+}
+.label-sheet.frame-thin::before {
+    border: 2px solid #000;
+}
+.label-sheet.frame-bold::before {
+    border: 6px solid #000;
+}
+.label-sheet.frame-double::before {
+    border: 4px solid #000;
+    box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 5px #000;
+}
+.label-sheet.frame-round::before {
+    border: 4px solid #000;
+    border-radius: 22px;
+}
+.label-sheet.frame-dashed::before {
+    border: 2px dashed #000;
+}
+.label-sheet-empty {
+    padding: 8px 24px;
+    text-align: center;
+    font-size: 12px;
+    color: #706d67; /* on paper, in both themes */
+}
+/* An element of the sheet: an outline when the pointer is on it or it is picked, and then a cross to remove it. */
+.label-el {
+    position: relative;
+    outline: 0;
+}
+.label-el:hover {
+    box-shadow: 0 0 0 1px var(--blue);
+}
+.label-el.picked,
+.label-el:focus-visible {
+    box-shadow: 0 0 0 2px var(--blue);
+}
+/* the handle at the left of an element: seen on the element under the pointer and on the picked one */
+.label-el-grip {
+    position: absolute;
+    top: 50%;
+    left: -26px;
+    transform: translateY(-50%);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-2);
+    box-shadow: var(--shadow-sm);
+    cursor: grab;
+    touch-action: none;
+}
+.label-el:hover > .label-el-grip,
+.label-el.picked > .label-el-grip {
+    display: flex;
+}
+/* the handle stays reachable: the strip between it and the element belongs to the element */
+.label-el::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -28px;
+    width: 28px;
+}
+.label-el.dragged {
+    opacity: 0.45;
+}
+.label-el.dragged > .label-el-grip {
+    cursor: grabbing;
+}
+/* where the dragged element would land */
+.label-el.drop-before::after,
+.label-el.drop-after::after {
+    content: '';
+    position: absolute;
+    left: -6px;
+    right: -6px;
+    top: -4px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--blue);
+    pointer-events: none;
+}
+.label-el.drop-after::after {
+    top: auto;
+    bottom: -4px;
+}
+.label-el-remove {
+    position: absolute;
+    top: -10px;
+    right: -10px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--blue);
+    color: #fff;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+}
+.label-el-remove:hover {
+    background: var(--red);
+}
+/* Columns: two stacks of elements side by side, each as wide as the printer makes it. */
+.label-columns {
+    display: flex;
+    align-items: flex-start;
+}
+.label-columns.middle {
+    align-items: center;
+}
+.label-columns.bottom {
+    align-items: flex-end;
+}
+.label-tab-icon {
+    display: flex;
+}
+.label-column {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+/* an empty column: a place to press, then Block puts into it */
+.label-column-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    min-height: 40px;
+    padding: 0;
+    border: 1px dashed #b9b5ad; /* on paper, in both themes */
+    border-radius: 2px;
+    background: none;
+    color: #706d67;
+    cursor: pointer;
+}
+.label-column-empty:hover,
+.label-column.here > .label-column-empty {
+    border-color: var(--blue);
+    color: var(--blue);
+}
+/* the paper stays paper under the pointer: a tint, not the dark of the theme's buttons */
+.label-column-empty:hover {
+    background: #eef3fb;
+}
+/* a row of choices that stands alone in the panel of a block fills it, its choices of one width */
+.label-block-body > .tabs > button {
+    flex: 1 1 0;
+    justify-content: center;
+}
+/* the picked column of filled columns: a line at its side */
+.label-column.here {
+    box-shadow: 0 0 0 1px var(--blue);
+}
+/* columns themselves show their outline only when picked: under the pointer it is their elements that answer */
+.label-el.holds:hover:not(.picked) {
+    box-shadow: none;
+}
+.label-el-drawn {
+    overflow: hidden;
+    cursor: pointer;
+}
+.label-el-drawn > img {
+    display: block;
+    max-width: none;
+    image-rendering: pixelated;
+    user-select: none;
+}
+.label-el-wait {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f1efea;
+    color: #706d67;
+}
+/* Text typed on the sheet: the paper's colours, whatever the theme. */
+textarea.label-typing {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    outline: 0;
+    background: transparent;
+    color: #000;
+    caret-color: var(--blue);
+    resize: none;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+textarea.label-typing:focus {
+    border: 0;
+    box-shadow: none;
+    outline: 0;
+}
+textarea.label-typing.invert {
+    background: #000;
+    color: #fff;
+}
+textarea.label-typing::placeholder {
+    color: #a8a59e;
+}
+.label-block-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+}
+.label-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 16px;
+}
+.label-controls > .field {
+    flex: 1 1 150px;
+}
+.label-controls > .field.wide {
+    flex-basis: 100%;
+}
+.label-controls input[type='range'] {
+    width: 100%;
+}
+.label-checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+}
+.label-checks:empty {
+    display: none;
+}
+.label-warn {
+    color: var(--amber);
+}
+.label-picture {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+}
+.label-picture > img {
+    width: 104px;
+    height: 104px;
+    object-fit: contain;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+}
+.label-picture-side {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+.label-print {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px 16px;
+    padding: 12px 16px;
+}
+.label-copies {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.label-copies > span {
+    min-width: 2ch;
+    text-align: center;
+    font-weight: 600;
+}
+.label-saved {
+    display: flex;
+    flex-direction: column;
+}
+.label-saved-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 0 0;
+    border-bottom: 1px solid var(--border);
+}
+.label-saved-row:last-child {
+    border-bottom: 0;
+}
+.label-saved-row.current {
+    background: var(--surface-2);
+}
+.label-saved-row > button:first-child {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 10px 20px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    text-align: left;
+    height: auto;
+}
+.label-saved-row > button:first-child:hover {
+    background: var(--surface-2);
+}
+.label-saved-name {
+    font-weight: 600;
+}
+/* a beginning of a label in the same list: its icon, then the name over what it is */
+.label-saved-row > button.label-begin {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+}
+.label-begin > span {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+}
+.label-saved-row:has(> .label-begin) {
+    padding-right: 0;
+}
+@media (max-width: 900px) {
+    /* a phone: one column that scrolls as a page, the bars stay on top, the panel follows the sheet */
+    .page.fill.labels {
+        overflow-y: auto;
+        padding: 0;
+    }
+    .labels-body {
+        flex: none;
+        flex-direction: column;
+    }
+    .label-bar {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+    .label-bar + .label-bar {
+        position: static;
+    }
+    /* a phone: dragging fights the scroll of the page, the arrows of the bar move an element */
+    .label-el > .label-el-grip.label-el-grip {
+        display: none;
+    }
+    .label-desk {
+        flex: none;
+        min-height: 200px;
+        overflow: visible;
+        padding: 16px 0 24px;
+    }
+    .labels-panel {
+        width: auto;
+        overflow: visible;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+    .label-picture {
+        flex-direction: column;
+    }
+}
+@media (max-width: 640px) {
+    /* the bars keep to a row or two: icons only */
+    .label-bar-word {
+        display: none;
+    }
+    .label-bar-end {
+        margin-left: 0;
     }
 }

@@ -253,7 +253,8 @@ export const Meter = ({ value, tone = 'green', label }: { value: number; tone?: 
 
 /** Segmented control: one active value out of a few. */
 interface TabsProps<T extends string> {
-    items: ReadonlyArray<{ value: T; label: ReactNode; disabled?: boolean }>
+    /** `title`: the name of a tab that shows only an icon (its tooltip and what a screen reader says) */
+    items: ReadonlyArray<{ value: T; label: ReactNode; disabled?: boolean; title?: string }>
     value: T
     onChange: (value: T) => void
     label?: string
@@ -274,6 +275,8 @@ export const Tabs = <T extends string>({ items, value, onChange, label, phoneMen
                     type='button'
                     role='tab'
                     aria-selected={value === item.value}
+                    title={item.title}
+                    aria-label={item.title}
                     className={value === item.value ? 'active' : ''}
                     disabled={item.disabled}
                     onClick={() => onChange(item.value)}

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 export type Page =
     | 'overview'
     | 'journal'
+    | 'labels'
     | 'console'
     | 'map'
     | 'gps'
@@ -17,7 +18,7 @@ export type Page =
     | 'network'
     | 'settings'
 
-const PAGES: Page[] = ['journal', 'console', 'map', 'gps', 'mesh', 'adsb', 'sensors', 'sondes', 'noaa', 'sdr', 'ai', 'power', 'network', 'settings']
+const PAGES: Page[] = ['journal', 'labels', 'console', 'map', 'gps', 'mesh', 'adsb', 'sensors', 'sondes', 'noaa', 'sdr', 'ai', 'power', 'network', 'settings']
 
 /** Pages live in the hash (`#/mesh`), so the desktop widget and service links can open one directly. */
 const pageFromHash = (): Page => {
@@ -51,6 +52,34 @@ export const useSectionVisit = (): number => {
     }, [])
     return visit
 }
+
+/**
+ * A page with work that is not saved asks before it is left. While a guard is set, going to another section is
+ * undone and the guard is called with `go`, which leaves after all. One page at a time sets it (Labels).
+ */
+let leaveGuard: ((go: () => void) => void) | null = null
+let lastHash = window.location.hash
+
+export const setLeaveGuard = (guard: ((go: () => void) => void) | null): void => {
+    leaveGuard = guard
+}
+
+// registered with the module, so it runs before the listeners of the pages
+window.addEventListener('hashchange', (event) => {
+    const pageOf = (hash: string): string => hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+    const target = window.location.hash
+    if (leaveGuard && pageOf(target) !== pageOf(lastHash)) {
+        // back to where we were, without another event; nobody else hears of the attempt
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${lastHash || '#/'}`)
+        event.stopImmediatePropagation()
+        leaveGuard(() => {
+            leaveGuard = null
+            window.location.hash = target
+        })
+        return
+    }
+    lastHash = target
+})
 
 export const usePage = (): Page => {
     const [page, setPage] = useState<Page>(pageFromHash)
