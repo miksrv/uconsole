@@ -70,6 +70,7 @@ const ListControls: React.FC<ControlsProps<ListBlock>> = ({ block, onChange }) =
 
 export const listPlugin: BlockPlugin<'list'> = {
     type: 'list',
+    shape: list(),
     label: 'List',
     icon: 'list',
     inserts: [

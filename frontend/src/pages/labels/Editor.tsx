@@ -11,7 +11,7 @@ import { setLeaveGuard } from '../../lib/route'
 import { pluginOf, PLUGINS } from './blocks'
 import { Tool } from './controls'
 import { LeaveLabel, NewLabel, OpenLabel, SaveLabel } from './dialogs'
-import { body } from './model'
+import { body, EMPTY } from './model'
 import { Panel } from './Panel'
 import { usePictureUpload } from './picture'
 import type { BarProps, BlockContext, BlockInsert } from './plugin'
@@ -58,6 +58,12 @@ const known = (block: LabelBlock, inner = false): boolean => {
     return block.type !== 'columns' || (!inner && Array.isArray(block.left) && Array.isArray(block.right) && [...block.left, ...block.right].every((b) => known(b, true)))
 }
 
+/** The block with every field of its kind: a draft kept by another version may lack some, and the page reads them all. */
+const filled = <T extends LabelBlock>(block: T): T => {
+    const full = { ...pluginOf(block.type).shape, ...block } as T
+    return full.type === 'columns' ? { ...full, left: full.left.map(filled), right: full.right.map(filled) } : full
+}
+
 const startDraft = (): Draft => {
     const label = blank()
     return { label, kept: body(label) }
@@ -74,7 +80,9 @@ export const LabelEditor: React.FC = () => {
     const [{ label, kept }, setDraft] = useState<Draft>(() => {
         const saved = readPrefs<Partial<Draft>>(DRAFT_KEY, {})
         const blocks = saved.label?.blocks
-        return saved.label && Array.isArray(blocks) && blocks.every((block) => known(block)) && typeof saved.kept === 'string' ? (saved as Draft) : startDraft()
+        return saved.label && Array.isArray(blocks) && blocks.every((block) => known(block)) && typeof saved.kept === 'string'
+            ? { label: { ...EMPTY, ...saved.label, blocks: blocks.map(filled) }, kept: saved.kept }
+            : startDraft()
     })
     // what is picked on the sheet: a block, a block inside columns, or a column to put blocks into
     const [picked, pick] = useState<Path | null>(null)

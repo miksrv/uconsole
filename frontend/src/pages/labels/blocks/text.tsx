@@ -89,6 +89,7 @@ const TextElement: React.FC<SheetProps<TextBlock>> = ({ block, room, picked, typ
             className={`label-typing${block.invert ? ' invert' : ''}`}
             rows={1}
             value={block.text}
+            maxLength={2000}
             placeholder='Type here'
             aria-label='Text'
             spellCheck={false}
@@ -178,6 +179,7 @@ export const TextBar: React.FC<BarProps<TextBlock | ListBlock>> = ({ block, onCh
 
 export const textPlugin: BlockPlugin<'text'> = {
     type: 'text',
+    shape: text(''),
     label: 'Text',
     icon: 'text',
     inserts: [

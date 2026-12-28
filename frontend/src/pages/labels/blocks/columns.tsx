@@ -59,6 +59,7 @@ const ColumnsControls: React.FC<ControlsProps<LabelColumns>> = ({ block, onChang
 
 export const columnsPlugin: BlockPlugin<'columns'> = {
     type: 'columns',
+    shape: columns(),
     label: 'Columns',
     icon: 'columns',
     inserts: [{ key: 'columns', label: 'Columns', icon: 'columns', make: () => columns() }],

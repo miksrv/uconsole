@@ -97,7 +97,8 @@ def overall(throttled: list[str] | None = None) -> dict:
             'storage': {key: storage.get(key) for key in ('total', 'free', 'hub')} if storage.get('total') else None,
             'kept': [[item['name'], item['bytes']] for item in storage.get('items') or [] if item['bytes'] >= 1e6][:8],
             'load': {key: latest.get(key) for key in ('cpu', 'memory', 'temperature', 'battery')} if latest else None,
-            'health': _part('health', lambda: [{'label': c['label'], 'state': c['state'], 'text': c['text']} for c in health.collect(throttled)]),
+            'health': _part('health', lambda: [{'label': c['label'], 'state': c['state'], 'text': c['text']} for c in health.collect(throttled)
+                                              if c['id'] != 'teletype']),     # a state, not a part's health
             'mesh': _part('mesh', _mesh_totals), 'adsb': _part('adsb', _adsb_totals),
             'sensors': _part('sensors', _sensor_totals), 'sondes': _part('sondes', _sonde_totals),
             'tracks': _part('tracks', _track_totals)}

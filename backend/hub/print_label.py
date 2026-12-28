@@ -28,7 +28,12 @@ _BAYER = (0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4
           3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21)
 
 
+TOO_LONG = f'The label is too long: {MAX_ROWS // 80} cm of paper at most'
+
+
 def _sheet(width: int, height: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    if height > MAX_ROWS:       # before the memory is taken: a text of two thousand lines is megabytes of dots
+        raise ValueError(TOO_LONG)
     image = Image.new('L', (width, max(1, height)), 255)
     draw = ImageDraw.Draw(image)
     draw.fontmode = '1'     # a dot or nothing, as the head prints
@@ -287,7 +292,13 @@ _LEAF = {'text': _text, 'list': _list, 'image': _image, 'qr': _qr, 'line': _line
 
 def _stack(blocks, width: int) -> Image.Image | None:
     """Blocks one under another, as on the label itself: `BETWEEN` dots apart."""
-    parts = [_LEAF[b['type']](b, width) for b in blocks or [] if isinstance(b, dict) and b.get('type') in _LEAF]
+    parts, rows = [], 0
+    for b in blocks or []:
+        if isinstance(b, dict) and b.get('type') in _LEAF:
+            parts.append(_LEAF[b['type']](b, width))
+            rows += parts[-1].height + BETWEEN
+            if rows > MAX_ROWS:     # not after all of them are drawn: twelve long texts are a lot of memory
+                raise ValueError(TOO_LONG)
     if not parts:
         return None
     image, _ = _sheet(width, sum(part.height for part in parts) + BETWEEN * (len(parts) - 1))
@@ -355,7 +366,7 @@ class Label(Strip):
             parts.append(draw(block, width) if draw else None)
             rows += parts[-1].height if parts[-1] else 0
             if rows > MAX_ROWS:
-                raise ValueError(f'The label is too long: {MAX_ROWS // 80} cm of paper at most')
+                raise ValueError(TOO_LONG)
         top = inset if frame != 'none' else 2
         height = sum(part.height + BETWEEN for part in parts if part) + 2 * top if any(parts) else EMPTY_ROWS
         image, draw = _sheet(WIDTH, height)

@@ -54,6 +54,8 @@ export interface BarProps<B> {
  */
 export interface BlockPlugin<T extends BlockType = BlockType> {
     type: T
+    /** a block of the kind with every field it has: what a kept draft lacks (another version wrote it) is taken from here */
+    shape: Extract<LabelBlock, { type: T }>
     label: string
     icon: IconName
     /** the first is the kind itself; more of them are ready-made blocks of it (today's date is a text) */

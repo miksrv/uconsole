@@ -34,6 +34,7 @@ const LineControls: React.FC<ControlsProps<LineBlock>> = ({ block, onChange }) =
 
 export const linePlugin: BlockPlugin<'line'> = {
     type: 'line',
+    shape: line(),
     label: 'Line',
     icon: 'minus',
     inserts: [{ key: 'line', label: 'Line', icon: 'minus', make: () => line() }],

@@ -194,7 +194,7 @@ export const PrintButton: React.FC<PrintProps & { size?: 'sm'; ghost?: boolean; 
                 size={size}
                 variant={ghost ? 'ghost' : undefined}
                 icon='printer'
-                aria-label='Print'
+                aria-label={children ? undefined : 'Print'}
                 title='Print on paper'
                 onClick={() => setOpen(true)}
             >

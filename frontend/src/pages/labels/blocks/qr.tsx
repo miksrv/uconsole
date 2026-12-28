@@ -119,6 +119,7 @@ const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
                             {field.type === 'area' ? (
                                 <textarea
                                     rows={3}
+                                    maxLength={400}
                                     value={block.fields[field.key] ?? ''}
                                     aria-label={field.label}
                                     placeholder={field.label}
@@ -187,6 +188,7 @@ const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
 
 export const qrPlugin: BlockPlugin<'qr'> = {
     type: 'qr',
+    shape: qr('url'),
     label: 'QR code',
     icon: 'qr',
     inserts: [{ key: 'qr', label: 'QR code', icon: 'qr', make: () => qr('url') }],

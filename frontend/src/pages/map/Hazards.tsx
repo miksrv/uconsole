@@ -455,6 +455,7 @@ const AlertBody: React.FC<{ props: Props }> = ({ props }) => {
 /** The popup of whatever hazard was clicked. Several alerts over one spot are leafed through. */
 export const HazardPopup: React.FC<PopupProps> = ({ ids, at, data, format, onFormat, origin, onClose }) => {
     const [index, setIndex] = useState(0)
+    const { printing } = useHub()
     useEffect(() => setIndex(0), [ids.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
     const id = ids[Math.min(index, ids.length - 1)]
     const feature = findAll(data, id)[0]
@@ -489,7 +490,10 @@ export const HazardPopup: React.FC<PopupProps> = ({ ids, at, data, format, onFor
                 origin={origin}
                 onClose={onClose}
             >
-                <div className='popup-actions'>
+                <div
+                    className='popup-actions'
+                    hidden={typeof props.url !== 'string' && !printing}
+                >
                     {typeof props.url === 'string' && (
                         <Button
                             icon='external'

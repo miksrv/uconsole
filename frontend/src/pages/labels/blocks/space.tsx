@@ -24,6 +24,7 @@ const SpaceControls: React.FC<ControlsProps<SpaceBlock>> = ({ block, onChange })
 
 export const spacePlugin: BlockPlugin<'space'> = {
     type: 'space',
+    shape: space(),
     label: 'Space',
     icon: 'fit',
     inserts: [{ key: 'space', label: 'Space', icon: 'fit', make: () => space() }],

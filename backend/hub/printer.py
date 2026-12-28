@@ -17,7 +17,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 
-from . import btinfo, cache, config, gps, power, print_data, system, trackrec
+from . import btinfo, cache, config, gps, power, print_data, system, teletype, trackrec
 from .config import STATE_DIR
 from .state import fresh, write_json
 
@@ -87,10 +87,13 @@ async def apply() -> None:
 
 
 @asynccontextmanager
-async def _bluetooth():
-    """Bluetooth for one job. A track's scan waits for it and it waits for a running scan."""
+async def _bluetooth(turn_on: bool = True):
+    """Bluetooth for one job. A track's scan waits for it and it waits for a running scan. `turn_on=False` (the
+    teletype): a job nobody asked for now never turns Bluetooth on, also when it went off while this waited."""
     async with power.bluetooth_lock:
         was = await power.bluetooth_powered()
+        if was is False and not turn_on:
+            raise PrinterError('Bluetooth is off')
         if was is False:
             try:
                 await power.set_bluetooth(True)
@@ -101,11 +104,14 @@ async def _bluetooth():
             yield
         finally:
             # a track that began meanwhile scans with Bluetooth: it stays on for it
-            if was is False and not (gps.get().recording is not None and trackrec.settings()['bluetooth']):
-                try:
-                    await power.set_bluetooth(False)
-                except RuntimeError as e:
-                    log.warning('Bluetooth stays on after the job: %s', e)
+            if was is False:
+                if gps.get().recording is not None and trackrec.settings()['bluetooth']:
+                    trackrec.bluetooth_left_on()        # the track's to turn off from here
+                else:
+                    try:
+                        await power.set_bluetooth(False)
+                    except RuntimeError as e:
+                        log.warning('Bluetooth stays on after the job: %s', e)
             cache.drop('bluetooth')
 
 
@@ -125,7 +131,10 @@ async def _ask(request: dict, timeout: float) -> dict:
             line = await asyncio.wait_for(reader.readline(), timeout)
             if line:
                 return json.loads(line)
-            # it was just leaving after its idle time: the next connection starts a new one
+            # it was just leaving after its idle time: the next connection starts a new one. Not for a print: the
+            # service may have died with the strip half out (a deploy), and asked again it would print it twice
+            if request.get('op') == 'print':
+                raise PrinterError(MESSAGES['service'])
         except (OSError, ValueError, TimeoutError):
             raise PrinterError(MESSAGES['service'])
         finally:
@@ -149,13 +158,13 @@ async def _held():
     yield
 
 
-async def _job(saved: dict, request: dict, timeout: float = JOB_SECONDS, hold: bool = True) -> dict:
+async def _job(saved: dict, request: dict, timeout: float = JOB_SECONDS, hold: bool = True, turn_on: bool = True) -> dict:
     """A request about this printer, with Bluetooth held for it (`hold=False`: the caller holds it). The answer
     of the service, or PrinterError in words for the user; what was learnt is kept either way (when the printer
     is the saved one)."""
     error = None
     try:
-        async with (_bluetooth() if hold else _held()):
+        async with (_bluetooth(turn_on) if hold else _held()):
             answer = await _ask({**request, 'address': saved['address']}, timeout)
         if not answer.get('ok'):
             log.info('%s: %s (%s)', request.get('op'), answer.get('error'), answer.get('detail'))
@@ -240,6 +249,7 @@ async def remove() -> dict:
     async with _lock:
         saved = _saved()
         FILE.unlink(missing_ok=True)
+        teletype.save({'on': False})    # the next printer does not start printing by itself
         await _units(False)
         if saved:
             await _forget(saved['address'])
@@ -328,7 +338,7 @@ async def print_event(strip: dict) -> dict:
         saved = ready()
         if await power.bluetooth_powered() is False:
             raise PrinterError('Bluetooth is off')
-        return _battery(await _job(saved, {'op': 'print', 'strip': strip}))
+        return _battery(await _job(saved, {'op': 'print', 'strip': strip}, turn_on=False))
 
 
 async def print_strip(strip: dict) -> dict:

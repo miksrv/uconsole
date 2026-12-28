@@ -270,10 +270,11 @@ class MeshDaemon:
         self.sync_nodes()
         now = time.time()
         with self.lock:  # the reader thread walks `known` for every relayed packet
-            for n in list((self.iface.nodes or {}).values()):  # copies: the reader thread adds nodes meanwhile
-                heard = self.radio_time(n.get('lastHeard'), now)
-                if n.get('num') and heard and n['num'] not in self.known:
-                    self.known[n['num']] = {'heard': heard, 'direct': heard if n.get('hopsAway') == 0 else 0}
+            # from the hub's own table, whose times are the device's: the radio's list has the radio's clock, and
+            # how far that is off is not known yet (radio_time)
+            for r in self.db.execute('SELECT num, last_heard, direct_time FROM nodes WHERE num IS NOT NULL AND last_heard IS NOT NULL'):
+                if r['num'] not in self.known:
+                    self.known[r['num']] = {'heard': min(r['last_heard'], now), 'direct': min(r['direct_time'] or 0, now)}
         log.info('%d nodes known, %d heard in the last day', len(self.known),
                  sum(1 for k in list(self.known.values()) if now - k['heard'] < 86400))
 
@@ -688,6 +689,9 @@ class MeshDaemon:
             # rows written while the radio's clock was trusted: a time in the future is certainly one of them
             self.db.execute('UPDATE nodes SET last_heard = last_heard - ? WHERE last_heard > ?', (ahead, time.time() + 120))
             self.db.execute('UPDATE nodes SET first_seen = first_seen - ? WHERE first_seen > ?', (ahead, time.time() + 120))
+        # what is still in the future (the radio's clock went right again before the repair) is not a time at all
+        self.db.execute('UPDATE nodes SET last_heard = NULL WHERE last_heard > ?', (time.time() + 120,))
+        self.db.execute('UPDATE nodes SET first_seen = ? WHERE first_seen > ?', (time.time(), time.time() + 120))
         self.db.executemany("""
             INSERT INTO nodes (id, num, long_name, short_name, hw, role, last_heard, snr, hops,
                                lat, lon, alt, battery, voltage, channel_util, air_util, has_key, favorite, ignored,

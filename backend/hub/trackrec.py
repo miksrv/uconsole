@@ -116,19 +116,40 @@ async def apply() -> list[str]:
             notes.append(f'The radio did not start: {e}')
         finally:
             cache.drop('units')
-        # Bluetooth: turned on for the scans if it was off, and off again after
+        run['bluetooth'] = bool(_run_state().get('bluetooth'))   # the other half's, as it is now
+        write_json(RUN_FILE, run)
+    # Bluetooth: turned on for the scans if it was off, and off again after. Not while the printer prints (it
+    # would be cut off), and not under control_lock: a long job must not hold the services' buttons.
+    async with power.bluetooth_lock:
+        recording, s = gps.get().recording is not None, settings()
+        ours = None
         try:
             if recording and s['bluetooth']:
-                if not run.get('bluetooth') and await power.bluetooth_powered() is False:
+                if not _run_state().get('bluetooth') and await power.bluetooth_powered() is False:
                     await power.set_bluetooth(True)
-                    run['bluetooth'] = True
-            elif run.get('bluetooth'):
-                run['bluetooth'] = False
+                    ours = True
+            elif _run_state().get('bluetooth'):
+                ours = False
                 await power.set_bluetooth(False)
         except RuntimeError as e:
             notes.append(f'Bluetooth: {e}')
-        write_json(RUN_FILE, run)
+        if ours is not None:
+            _own_bluetooth(ours)
     return notes
+
+
+def _own_bluetooth(ours: bool) -> None:
+    """Whether Bluetooth is on because of the track (so the track's end turns it off). Read and written in one
+    go, with no await between: the other half of `apply` writes the same file."""
+    run = _run_state()
+    run['bluetooth'] = ours
+    write_json(RUN_FILE, run)
+
+
+def bluetooth_left_on() -> None:
+    """The printer turned Bluetooth on for a job and leaves it on, because a track that scans began meanwhile:
+    from here it is the track's to turn off."""
+    _own_bluetooth(True)
 
 
 async def settings_saved(before: dict, after: dict) -> list[str]:

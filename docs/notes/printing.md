@@ -172,3 +172,17 @@ Asked for: a list with a choice of marks (a disc, squares, dashes, boxes to tick
 
 - The New window lists the beginnings one a line, in a list that scrolls, as Open lists the saved labels (the user, 2026-12-28: not tiles).
 - The mark of a list is chosen in a dropdown, each line the mark and its name ("● Discs"), not a row of signs (the user, 2026-12-28).
+
+## Review of the pull request (2026-12-28, release 1.1.0)
+
+Three independent reviewers read the pull request; what they found and was fixed:
+
+- The Statistics strip said "System health NOT OK" for a part that is merely off (the new Teletype line of Health, Meshtastic stopped): `off` is no problem on paper, and the teletype's line is not printed there at all.
+- The teletype: its place in the stores is dropped while the printer is off or gone (`_forget`), so a printer turned on again does not print a week of old messages; removing the printer turns the teletype off; an alert the internet told first is not printed again from the weather radio (`hazards.told`, the journal's own question); the settings file has one lock for its two writers; Bluetooth is never turned on for it, also when it went off while the job waited (`turn_on=False`).
+- A print is not asked twice when the service answers nothing (it may have died with the strip half out); only a state or a preview is.
+- Memory of the print service: a block higher than `MAX_ROWS` is refused before its sheet is made, a stack of blocks as soon as it passes it, the mark of a map above 512 x 512 dots is not opened.
+- A picture chosen again is as new for the sweep (it was deleted by its old age and its id returned all the same). A number as a picture's id is a refused block, not an error of the hub.
+- The track and the printer: the track turns Bluetooth on and off under `power.bluetooth_lock` (a stop of the track no longer cuts a strip), outside `control_lock`; Bluetooth the printer leaves on for a track becomes the track's (`trackrec.bluetooth_left_on`).
+- The page: the strip at the left of a block (for its handle) is only for blocks of the label itself, inside columns it lay over the left column; a pair of coordinates is taken only when pasted ("55,75" typed is one number); a draft kept by another version gets the fields it lacks from the plugin's `shape`; a Print button with words is named by its words.
+
+Left as it is: after Back and "Stay" on an unsaved label one entry of the browser's history is lost; the routes of saved labels answer while printing is off (nothing shows them); a deploy stops a running print job.

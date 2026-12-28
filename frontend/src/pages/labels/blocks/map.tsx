@@ -15,14 +15,12 @@ export const map = (patch: Partial<MapBlock> = {}): MapBlock => ({ type: 'map', 
 /** km across the label (MAP_WIDE of hub/labels.py) */
 const WIDE = [0.5, 1, 2, 5, 10, 25, 100]
 
-/** A coordinate typed by hand. A pair pasted into either field ("37.8, -122.4") fills both. */
+/** A pair pasted into either field ("37.8, -122.4") fills both. Only pasted: typed, "55,75" is one number with a comma. */
 const pair = (value: string): [number, number] | undefined => {
-    const parts = value
-        .trim()
-        .split(/[\s,;]+/)
-        .map(Number)
-    return parts.length === 2 && parts.every(Number.isFinite) && Math.abs(parts[0]) <= 90 && Math.abs(parts[1]) <= 180
-        ? [parts[0], parts[1]]
+    const parts = value.trim().split(/[\s,;]+/)
+    const [lat, lon] = parts.map(Number)
+    return parts.length === 2 && parts.every((part) => /\d/.test(part)) && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+        ? [lat, lon]
         : undefined
 }
 
@@ -32,11 +30,13 @@ const pair = (value: string): [number, number] | undefined => {
  */
 const Coordinate: React.FC<{
     name: string
+    /** which of a pasted pair is this field's: 0 the latitude, 1 the longitude */
+    part: 0 | 1
     value: number | undefined
     limit: number
     onChange: (value: number) => void
     onPair: (lat: number, lon: number) => void
-}> = ({ name, value, limit, onChange, onPair }) => {
+}> = ({ name, part, value, limit, onChange, onPair }) => {
     const [text, setText] = useState(value === undefined ? '' : String(value))
     const typing = useRef(false)
     // the place changed from outside (a saved point was chosen): the field follows
@@ -56,14 +56,16 @@ const Coordinate: React.FC<{
                 placeholder={name}
                 onFocus={() => (typing.current = true)}
                 onBlur={() => (typing.current = false)}
+                onPaste={(e) => {
+                    const both = pair(e.clipboardData.getData('text'))
+                    if (both) {
+                        e.preventDefault()
+                        setText(String(both[part]))
+                        onPair(both[0], both[1])
+                    }
+                }}
                 onChange={(e) => {
                     const typed = e.target.value
-                    const both = pair(typed)
-                    if (both) {
-                        typing.current = false // both fields are filled from the pair
-                        onPair(both[0], both[1])
-                        return
-                    }
                     setText(typed)
                     const n = Number(typed.replace(',', '.'))
                     // "-", "37." and the like are a number on its way: nothing changes until it is one
@@ -185,6 +187,7 @@ const MapControls: React.FC<ControlsProps<MapBlock>> = ({ block, onChange }) => 
             <Line>
                 <Coordinate
                     name='Latitude'
+                    part={0}
                     value={unset ? undefined : block.lat}
                     limit={90}
                     onChange={(lat) => onChange({ lat })}
@@ -192,6 +195,7 @@ const MapControls: React.FC<ControlsProps<MapBlock>> = ({ block, onChange }) => 
                 />
                 <Coordinate
                     name='Longitude'
+                    part={1}
                     value={unset ? undefined : block.lon}
                     limit={180}
                     onChange={(lon) => onChange({ lon })}
@@ -276,6 +280,7 @@ const MapControls: React.FC<ControlsProps<MapBlock>> = ({ block, onChange }) => 
 
 export const mapPlugin: BlockPlugin<'map'> = {
     type: 'map',
+    shape: map(),
     label: 'Map',
     icon: 'map',
     inserts: [{ key: 'map', label: 'Map', icon: 'map', make: () => map() }],

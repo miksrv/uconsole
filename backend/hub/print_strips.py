@@ -72,7 +72,8 @@ def overall(data: dict) -> Strip:
             strip.meter('Storage', used / storage['total'], f"{size(used)} of {size(storage['total'])}")
     if checks:
         # health is one line while all is well; what is not is named under it (the user, 2026-12-27: no section of its own)
-        bad = [check for check in checks if check['state'] != 'ok']
+        # a part that is off (Meshtastic stopped) is not a problem
+        bad = [check for check in checks if check['state'] not in ('ok', 'off')]
         strip.pair('System health', 'NOT OK' if bad else 'OK', bold=bool(bad))
         for check in bad:
             strip.pair(check['label'], {'warn': 'look at it', 'fail': 'FAILS'}.get(check['state'], 'not known'), bold=True)

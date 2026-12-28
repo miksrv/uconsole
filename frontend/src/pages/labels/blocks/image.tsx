@@ -96,6 +96,7 @@ const ImageControls: React.FC<ControlsProps<ImageBlock>> = ({ block, onChange, c
 
 export const imagePlugin: BlockPlugin<'image'> = {
     type: 'image',
+    shape: image(''),
     label: 'Picture',
     icon: 'picture',
     inserts: [

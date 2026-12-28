@@ -14,7 +14,9 @@ some minutes, and no more than PER_HOUR strips come out in an hour.
 """
 
 import asyncio
+import json
 import logging
+import threading
 import time
 
 from .config import STATE_DIR
@@ -47,15 +49,20 @@ def describe() -> dict:
     return {**{key: now[key] for key in ('on', *KINDS, 'missed', 'last')}, 'perHour': PER_HOUR}
 
 
+# the file has two writers, a request's thread (save) and the job (_keep, _forget): each reads, changes and writes
+_writing = threading.Lock()
+
+
 def save(patch: dict) -> dict:
-    now = settings()
-    for kind in ('on', *KINDS):
-        if isinstance(patch.get(kind), bool):
-            now[kind] = patch[kind]
-    if patch.get('on') is True and not settings()['on']:
-        # turned on: from now on. What came before is history, not news, and nobody counts what was missed while off
-        now['cursor'], now['missed'] = None, 0
-    write_json(FILE, now)
+    with _writing:
+        now = settings()
+        for kind in ('on', *KINDS):
+            if isinstance(patch.get(kind), bool):
+                now[kind] = patch[kind]
+        if patch.get('on') is True and not settings()['on']:
+            # turned on: from now on. What came before is history, not news, and nobody counts what was missed while off
+            now['cursor'], now['missed'] = None, 0
+        write_json(FILE, now)
     return describe()
 
 
@@ -120,7 +127,10 @@ def _radio(now: dict, cursor: dict) -> list[dict]:
         rows = db.execute('SELECT * FROM alerts WHERE id > ? ORDER BY id LIMIT ?', (cursor['radio'], BATCH)).fetchall()
         if rows:
             cursor['radio'] = rows[-1]['id']
-        return [radio_event(alerts._row(r)) for r in rows if r['level'] != 'test']
+        # an alert the internet told first is on paper already (the journal keeps its siren quiet by the same question)
+        from . import hazards
+        return [radio_event(alerts._row(r)) for r in rows if r['level'] != 'test'
+                and not (now['alerts'] and hazards.told(r['event'], [a.get('code', '') for a in json.loads(r['areas'] or '[]')]))]
     finally:
         db.close()
 
@@ -179,9 +189,19 @@ class Limiter:
 
 def _keep(change: dict) -> None:
     """What the job learnt, written into the settings as they are now: the choices may have changed meanwhile."""
-    latest = settings()
-    if latest['on']:
-        write_json(FILE, {**latest, **change})
+    with _writing:
+        latest = settings()
+        if latest['on']:
+            write_json(FILE, {**latest, **change})
+
+
+def _forget() -> None:
+    """The place in the stores is dropped while nothing may print (the printer is off): turned on again, the
+    reading starts from that moment, and a week of old messages does not come out."""
+    with _writing:
+        latest = settings()
+        if latest['cursor']:
+            write_json(FILE, {**latest, 'cursor': None})
 
 
 async def run() -> None:
@@ -193,6 +213,8 @@ async def run() -> None:
         await asyncio.sleep(POLL_SECONDS)
         if not (settings()['on'] and printer.visible()):
             _news_since = None      # turned on again, it starts from now: what the hazards told meanwhile is not printed
+            if settings()['cursor']:
+                await asyncio.to_thread(_forget)
             continue
         events, now = await asyncio.to_thread(gather)
         missed = now['missed']

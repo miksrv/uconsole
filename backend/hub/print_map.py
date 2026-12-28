@@ -308,12 +308,18 @@ def _me(draw: ImageDraw.ImageDraw, view: View, place) -> None:
     _label(draw, x - 11, y, 'me', font(12, 'bold'), 'rm', pad=2)
 
 
+MARK_DOTS = 512 * 512
+
+
 def _mark(draw: ImageDraw.ImageDraw, picture: Image.Image, x: float, y: float, mark: bytes | None) -> int:
     """The mark of the place: the user's icon in a white disc, else a ring. How far it reaches from its middle."""
     glyph = None
     if mark:
         try:
-            given = Image.open(io.BytesIO(mark)).convert('RGBA')
+            given = Image.open(io.BytesIO(mark))
+            if given.width * given.height > MARK_DOTS:      # an icon, not a picture: a small file can hold a huge one
+                raise ValueError('too large')
+            given = given.convert('RGBA')
             white = Image.new('RGBA', given.size, 'white')
             glyph = Image.alpha_composite(white, given).convert('L').resize((28, 28), Image.LANCZOS).point(lambda v: 0 if v < 150 else 255).convert('1')
         except (OSError, ValueError):

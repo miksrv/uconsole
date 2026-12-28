@@ -13,6 +13,7 @@
 
 - Mesh messages are dated by the uConsole's clock, not the radio's, which had run a day ahead; stored messages and nodes are repaired
 - The picker of a point's icon is one shared window
+- A track that ends while a strip prints no longer cuts it: the track and the printer take Bluetooth in turn
 
 ## 1.0.2
 

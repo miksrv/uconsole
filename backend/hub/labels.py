@@ -6,6 +6,7 @@ their content. The hub is the one writer. It only keeps and checks them: the dra
 (`hub/print_label.py`), which gets the pictures inside the label. Nothing of a label leaves the device.
 """
 
+import os
 import base64
 import hashlib
 import math
@@ -96,7 +97,7 @@ def _clean_list(block: dict) -> dict:
 
 
 def _clean_image(block: dict) -> dict | None:
-    if not _IMAGE.fullmatch(str(block.get('image') or '')):
+    if not isinstance(block.get('image'), str) or not _IMAGE.fullmatch(block['image']):
         return None
     return {'type': 'image', 'image': block['image'], 'mode': _one(block.get('mode'), ('photo', 'pattern', 'ink')),
             'brightness': _number(block.get('brightness'), -100, 100, 0), 'contrast': _number(block.get('contrast'), -100, 100, 0),
@@ -204,7 +205,9 @@ def add_image(data: bytes) -> str:
     ident = hashlib.sha256(data).hexdigest()[:16]
     IMAGES.mkdir(parents=True, exist_ok=True)
     path = IMAGES / ident
-    if not path.exists():
+    if path.exists():
+        os.utime(path)      # chosen again: as new for the sweep, which goes by the file's age
+    else:
         write_bytes(path, data)
     _sweep()
     return ident

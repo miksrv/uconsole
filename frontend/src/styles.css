@@ -4447,6 +4447,9 @@ label.setting-row:hover {
     display: flex;
     gap: 8px;
 }
+.popup-actions[hidden] {
+    display: none;
+}
 .popup-actions .btn {
     flex: 1;
 }
@@ -6829,8 +6832,9 @@ dialog.modal.wide.track-settings-dialog {
 .label-el.picked > .label-el-grip {
     display: flex;
 }
-/* the handle stays reachable: the strip between it and the element belongs to the element */
-.label-el::before {
+/* the handle stays reachable: the strip between it and the element belongs to the element (a block inside
+   columns has no handle, and its strip would lie over the column at its left) */
+.label-sheet > .label-el::before {
     content: '';
     position: absolute;
     top: 0;
