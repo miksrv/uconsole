@@ -171,14 +171,27 @@ def last_shutdown() -> dict:
     return _check('shutdown', 'Last shutdown', 'ok', 'Clean', '#/journal/system')
 
 
+def teletype_state() -> dict | None:
+    """Not a check but a state the user wants before the eyes (2026-12-28): the one thing that prints by itself.
+    A line only while there is a printer turned on; on is a green tick, off the grey mark of a thing that is off."""
+    from . import printer, teletype
+    if not printer.visible():
+        return None
+    now = teletype.settings()
+    if not now['on']:
+        return _check('teletype', 'Teletype', 'off', 'Off', '#/settings/printer')
+    kinds = sum(bool(now[kind]) for kind in teletype.KINDS)
+    return _check('teletype', 'Teletype', 'ok', f'On: prints {kinds} kind{"" if kinds == 1 else "s"} of events by itself', '#/settings/printer')
+
+
 def collect(throttled: list[str] | None = None) -> list[dict]:
     checks = []
-    for step in (lambda: power(throttled), sd_card, clock, lora, sdr_dongle, gps_receiver, last_shutdown):
+    for step in (lambda: power(throttled), sd_card, clock, lora, sdr_dongle, gps_receiver, last_shutdown, teletype_state):
         try:
             checks.append(step())
         except Exception as e:  # one broken check must not hide the others
             checks.append(_check(getattr(step, '__name__', 'check'), 'Check', 'unknown', str(e)))
-    return checks
+    return [check for check in checks if check]
 
 
 def summary(checks: list[dict]) -> str:
