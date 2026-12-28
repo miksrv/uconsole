@@ -49,7 +49,10 @@ const Line: React.FC<{ check: HealthCheck }> = ({ check }) => {
     )
 }
 
-/** Is everything working: one checklist line per part (power, SD card, clock, radios, GPS, the last shutdown). */
+/**
+ * Is everything working: one checklist line per part (power, SD card, clock, radios, GPS, the last shutdown), and
+ * last, while there is a printer, whether the teletype is on (the hub sends it as one more line).
+ */
 export const HealthCard: React.FC = () => {
     const health = usePoll(api.health, 30000)
     const checks = health.data?.checks ?? []
