@@ -6,6 +6,7 @@ import { type About, api, type HazardSettings, type HazardSource, type HazardSta
 import { dateTime, formatBytes, loadTone, percent, timeAgo } from '../lib/format'
 import { useHub } from '../lib/hub'
 import { usePoll } from '../lib/usePoll'
+import { PrinterCard } from './settings/PrinterCard'
 
 const AccessCard: React.FC = () => {
     const hub = useHub()
@@ -330,6 +331,7 @@ export const SettingsPage: React.FC = () => {
             <div className='grid-2'>
                 <div className='stack-cards'>
                     <HazardsCard />
+                    <PrinterCard />
                     <AccessCard />
                     <MoreCard />
                 </div>

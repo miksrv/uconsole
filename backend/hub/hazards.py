@@ -428,6 +428,12 @@ def told(code: str | None, codes: list[str]) -> bool:
                    for t in _told_state()['nws'].values())
 
 
+def news(since: float) -> list[dict]:
+    """What was told after `since`, oldest first (the teletype prints from it)."""
+    with _lock:
+        return [dict(n) for n in _news if n['time'] > since]
+
+
 def _announce(kind: str, key: str, level: str, near: bool, title: str, text: str, link: str, quiet: bool = False) -> None:
     sound = None if quiet else 'siren' if near and level in ('alert', 'warning') else 'notice'
     with _lock:

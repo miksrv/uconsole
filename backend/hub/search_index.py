@@ -19,6 +19,8 @@ import time
 import zlib
 from pathlib import Path
 
+from .geo import mercator_lat
+
 # a damaged tile is left out, it does not cost the whole map its search
 BAD_TILE = (ValueError, IndexError, EOFError, zlib.error, struct.error, gzip.BadGzipFile)
 
@@ -260,9 +262,7 @@ class Builder:
         self.around: dict[tuple[int, int], tuple[str, str]] = {}
 
     def degrees(self, x: float, y: float) -> tuple[int, int]:
-        lon = x / self.world * 360 - 180
-        lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / self.world))))
-        return round(lon * 1e5), round(lat * 1e5)
+        return round((x / self.world * 360 - 180) * 1e5), round(mercator_lat(y / self.world) * 1e5)
 
     def city(self, x: float, y: float) -> tuple[str, str]:
         """The city of a spot, and the three it may belong to as text to search in."""

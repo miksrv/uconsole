@@ -1,0 +1,9 @@
+[Unit]
+Description=uConsole Hub print service socket (only the hub may connect)
+
+[Socket]
+ListenStream=/run/uconsole-print.sock
+SocketUser=root
+SocketGroup=uconsole-hub
+SocketMode=0660
+# no [Install]: the hub starts it while a printer is added and turned on in Settings, and stops it otherwise

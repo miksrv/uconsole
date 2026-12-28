@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 
 import { Icon, type IconName } from '../../components/Icon'
 import { LineChart } from '../../components/Chart'
+import { PrintButton } from '../../components/PrintButton'
 import {
     Badge,
     Button,
@@ -361,7 +362,8 @@ export const NodeDialog: React.FC<{
 }> = ({ id, me, onClose, onOpen, onMessage, onShowOnMap }) => {
     const toast = useToast()
     const confirm = useConfirm()
-    const channels = useHub().mesh?.channels
+    const { mesh, printing } = useHub()
+    const channels = mesh?.channels
     const detail = usePoll(() => api.mesh.node(id), 4000)
     const { names, me: origin } = useNodeNames(30000)
     const [busy, setBusy] = useState<MeshNodeAction>()
@@ -419,6 +421,52 @@ export const NodeDialog: React.FC<{
         </Button>
     )
 
+    // what can be done with another's node: the foot of the window
+    const actions = (
+        <>
+            <Button
+                icon='delete'
+                aria-label='Remove'
+                disabled={!node}
+                onClick={remove}
+            >
+                <span className='desktop-only'>Remove</span>
+            </Button>
+            <Button
+                icon={node?.ignored ? 'eye' : 'eyeOff'}
+                aria-label={node?.ignored ? 'Stop ignoring' : 'Ignore'}
+                busy={busy === 'ignore' || busy === 'unignore'}
+                disabled={!node}
+                onClick={() =>
+                    act(node?.ignored ? 'unignore' : 'ignore', node?.ignored ? 'Node is heard again.' : 'Node ignored: its packets are dropped.')
+                }
+            >
+                <span className='desktop-only'>{node?.ignored ? 'Stop ignoring' : 'Ignore'}</span>
+            </Button>
+            {/* a favorite: filled star on the primary button, as Message */}
+            <Button
+                icon='star'
+                variant={node?.favorite ? 'primary' : undefined}
+                className={node?.favorite ? 'icon-filled' : undefined}
+                aria-label={node?.favorite ? 'Unfavorite' : 'Favorite'}
+                busy={busy === 'favorite' || busy === 'unfavorite'}
+                disabled={!node}
+                onClick={() => act(node?.favorite ? 'unfavorite' : 'favorite', node?.favorite ? 'Removed from favorites.' : 'Added to favorites.')}
+            >
+                <span className='desktop-only'>{node?.favorite ? 'Unfavorite' : 'Favorite'}</span>
+            </Button>
+            <span className='grow' />
+            <Button
+                variant='primary'
+                icon='send'
+                disabled={!node}
+                onClick={() => node && onMessage(node)}
+            >
+                Message
+            </Button>
+        </>
+    )
+
     return (
         <Dialog
             title={node ? nodeName(node) : detail.error ? id : <Skeleton width='18ch' />}
@@ -426,55 +474,29 @@ export const NodeDialog: React.FC<{
             color={mine ? 'amber' : 'green'}
             wide
             onClose={onClose}
-            aside={node ? <Badge plain>{nodeShort(node)}</Badge> : !detail.error && <Skeleton width='5ch' />}
+            aside={
+                node ? (
+                    <span className='row'>
+                        <Badge plain>{nodeShort(node)}</Badge>
+                    </span>
+                ) : (
+                    !detail.error && <Skeleton width='5ch' />
+                )
+            }
             foot={
-                !mine && (
+                // the user's own node has nothing to do but to be printed
+                (!mine || (printing && !!node)) && (
                     <>
-                        <Button
-                            icon='delete'
-                            aria-label='Remove'
-                            disabled={!node}
-                            onClick={remove}
-                        >
-                            <span className='desktop-only'>Remove</span>
-                        </Button>
-                        <Button
-                            icon={node?.ignored ? 'eye' : 'eyeOff'}
-                            aria-label={node?.ignored ? 'Stop ignoring' : 'Ignore'}
-                            busy={busy === 'ignore' || busy === 'unignore'}
-                            disabled={!node}
-                            onClick={() =>
-                                act(
-                                    node?.ignored ? 'unignore' : 'ignore',
-                                    node?.ignored ? 'Node is heard again.' : 'Node ignored: its packets are dropped.'
-                                )
-                            }
-                        >
-                            <span className='desktop-only'>{node?.ignored ? 'Stop ignoring' : 'Ignore'}</span>
-                        </Button>
-                        {/* a favorite: filled star on the primary button, as Message */}
-                        <Button
-                            icon='star'
-                            variant={node?.favorite ? 'primary' : undefined}
-                            className={node?.favorite ? 'icon-filled' : undefined}
-                            aria-label={node?.favorite ? 'Unfavorite' : 'Favorite'}
-                            busy={busy === 'favorite' || busy === 'unfavorite'}
-                            disabled={!node}
-                            onClick={() =>
-                                act(node?.favorite ? 'unfavorite' : 'favorite', node?.favorite ? 'Removed from favorites.' : 'Added to favorites.')
-                            }
-                        >
-                            <span className='desktop-only'>{node?.favorite ? 'Unfavorite' : 'Favorite'}</span>
-                        </Button>
-                        <span className='grow' />
-                        <Button
-                            variant='primary'
-                            icon='send'
-                            disabled={!node}
-                            onClick={() => node && onMessage(node)}
-                        >
-                            Message
-                        </Button>
+                        {node && (
+                            <PrintButton
+                                what={`cards/node/${encodeURIComponent(id)}`}
+                                title={`Node ${nodeName(node)}`}
+                            >
+                                <span className='desktop-only'>Print</span>
+                            </PrintButton>
+                        )}
+                        {mine && <span className='grow' />}
+                        {!mine && actions}
                     </>
                 )
             }

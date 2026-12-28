@@ -18,6 +18,8 @@ SECRET = os.environ.get('HUB_SECRET', '')
 # Where hub.console_daemon listens (uconsole-console.socket)
 CONSOLE_SOCKET = os.environ.get('HUB_CONSOLE_SOCKET', '/run/uconsole-console.sock')
 AUDIO_SOCKET = os.environ.get('HUB_AUDIO_SOCKET', '/run/uconsole-audio.sock')
+# Where hub.print_daemon listens (uconsole-print.socket), while a printer is added and turned on
+PRINT_SOCKET = os.environ.get('HUB_PRINT_SOCKET', '/run/uconsole-print.sock')
 # Where hub.sdr_daemon listens (the Receiver page) and what it records
 SDR_SOCKET = os.environ.get('HUB_SDR_SOCKET', str(RUN_DIR / 'sdr.sock'))
 # the file the receiver records into now: {name, pid}

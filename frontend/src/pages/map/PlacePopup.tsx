@@ -1,58 +1,15 @@
 import React, { useEffect, useState } from 'react'
 
-import { Icon } from '../../components/Icon'
-import { Popover } from '../../components/Popover'
+import { PrintButton } from '../../components/PrintButton'
 import { Button } from '../../components/ui'
 import type { Place, RouteProfile } from '../../lib/api'
 import { FEATURE_COLORS, KIND_COLOR } from '../../map/colors'
 import type { CoordFormat, LngLat } from '../../map/geo'
-import { PLACE_ICONS, PlaceIcon, placeIconTitle, PlaceMark } from '../../map/placeIcons'
+import { PlaceMark } from '../../map/placeIcons'
+import { PlaceIconPicker } from './PlaceIconPicker'
 import { Coords, FromOrigin, type Origin, PopupHead, RouteHere, RouteWays } from './Popups'
 import { profileOf, timeAndClimb } from './useRoute'
 import { KIND_LABEL, measureOf } from './util'
-
-/** All the icons in one grid, the first cell takes the icon away. No search, no last used ones (the user's choice). */
-const PlaceIconPicker: React.FC<{ anchor: HTMLElement; current: string; onPick: (icon: string) => void; onClose: () => void }> = ({
-    anchor,
-    current,
-    onPick,
-    onClose
-}) => (
-    <Popover
-        anchor={anchor}
-        className='emoji-pop'
-        label='Icon of the point'
-        onClose={onClose}
-    >
-        <div className='emoji-list'>
-            <div className='emoji-grid'>
-                {['', ...PLACE_ICONS].map((name) => (
-                    <button
-                        key={name}
-                        type='button'
-                        className={name === current ? 'active' : undefined}
-                        title={name ? placeIconTitle(name) : 'No icon'}
-                        aria-label={name ? placeIconTitle(name) : 'No icon'}
-                        aria-pressed={name === current}
-                        onClick={() => {
-                            onClose()
-                            onPick(name)
-                        }}
-                    >
-                        {name ? (
-                            <PlaceIcon
-                                name={name}
-                                size={18}
-                            />
-                        ) : (
-                            <Icon name='close' />
-                        )}
-                    </button>
-                ))}
-            </div>
-        </div>
-    </Popover>
-)
 
 interface PlaceProps {
     place: Place
@@ -198,6 +155,12 @@ export const PlacePopup: React.FC<PlaceProps> = ({ place, at, format, onFormat, 
                         Delete
                     </Button>
                     <span className='row'>
+                        {props.kind === 'point' && (
+                            <PrintButton
+                                what={`cards/point/${props.id}`}
+                                title={props.name || 'Point'}
+                            />
+                        )}
                         <Button
                             href={`/api/features/export?format=gpx&ids=${props.id}`}
                             title='Download as GPX'

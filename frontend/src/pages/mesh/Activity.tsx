@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 
 import { LineChart } from '../../components/Chart'
 import { Card, Empty, Meter, Stat, Tabs } from '../../components/ui'
+import { PrintButton } from '../../components/PrintButton'
 import { api, type MeshRecord } from '../../lib/api'
 import type { LineSpec } from '../../lib/charts'
 import { formatKm, plural } from '../../lib/format'
@@ -92,21 +93,28 @@ export const Activity: React.FC<{ onNode: (id: string) => void }> = ({ onNode })
                 color='blue'
                 pad={false}
                 aside={
-                    <select
-                        className='filter'
-                        aria-label='Time window'
-                        value={hours}
-                        onChange={(e) => setHours(Number(e.target.value))}
-                    >
-                        {RANGES.map((r) => (
-                            <option
-                                key={r.hours}
-                                value={r.hours}
-                            >
-                                {r.label}
-                            </option>
-                        ))}
-                    </select>
+                    <span className='row'>
+                        <select
+                            className='filter'
+                            aria-label='Time window'
+                            value={hours}
+                            onChange={(e) => setHours(Number(e.target.value))}
+                        >
+                            {RANGES.map((r) => (
+                                <option
+                                    key={r.hours}
+                                    value={r.hours}
+                                >
+                                    {r.label}
+                                </option>
+                            ))}
+                        </select>
+                        <PrintButton
+                            size='sm'
+                            what='presets/mesh'
+                            title='Mesh statistics'
+                        />
+                    </span>
                 }
             >
                 <div className='stat-row'>

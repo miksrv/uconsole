@@ -821,6 +821,120 @@ export interface AudioState {
     muted: boolean
 }
 
+/** The printer of Settings (hub/printer.py). Nothing of printing shows or runs until one is added and turned on. */
+export interface PrinterState {
+    added: boolean
+    on: boolean
+    name: string | null
+    model: string | null
+    /** the last contact with the printer; the battery is an estimate from its voltage */
+    last: { time: number; ok: boolean; percent: number | null; low: boolean; error?: string } | null
+}
+
+/** A Bluetooth device found by the search for a printer; `printer`: it looks like one */
+export interface PrinterFound {
+    address: string
+    name: string
+    signal: number | null
+    paired: boolean
+    printer: boolean
+}
+
+/** The teletype: which events print by themselves */
+export interface TeletypeState {
+    on: boolean
+    radio: boolean
+    alerts: boolean
+    quakes: boolean
+    /** the messages the Mesh section notifies of */
+    mesh: boolean
+    /** events that were not printed since the last strip */
+    missed: number
+    last: { time: number; ok: boolean; error?: string } | null
+    perHour: number
+}
+
+/** A label of the Labels page: blocks one under another, a frame, how dark it is printed (hub/labels.py). */
+export type LabelAlign = 'left' | 'center' | 'right'
+export type LabelLeaf =
+    | { type: 'text'; text: string; size: number | 'fit'; bold: boolean; italic: boolean; underline: boolean; invert: boolean; align: LabelAlign; font: 'sans' | 'serif' | 'mono' }
+    /** every line of `text` is an item with a mark before it; `indent`: dots of white at the left */
+    | { type: 'list'; text: string; style: 'disc' | 'square' | 'dash' | 'check' | 'number'; indent: number; size: number; bold: boolean; italic: boolean; underline: boolean; font: 'sans' | 'serif' | 'mono' }
+    | {
+          type: 'image'
+          /** the picture's id on the hub */
+          image: string
+          mode: 'photo' | 'pattern' | 'ink'
+          brightness: number
+          contrast: number
+          /** percent of the width of its place: the label, or its column */
+          width: number
+          rotate: 0 | 90 | 180 | 270
+          invert: boolean
+          align: LabelAlign
+      }
+    | {
+          type: 'qr'
+          /** what the code holds, made by the page from `kind` and `fields` */
+          text: string
+          kind: string
+          fields: Record<string, string>
+          caption: string
+          side: 'below' | 'beside'
+          /** dots a square of the code; 0: as large as fits */
+          module: 0 | 3 | 4 | 5 | 6 | 8
+          align: LabelAlign
+      }
+    /** the streets around a point, from the stored maps; `wide`: km across the label, `height` in dots */
+    | { type: 'map'; lat: number; lon: number; wide: number; height: number; name: string; icon: string; mark: string }
+    | { type: 'line'; style: 'solid' | 'bold' | 'double' | 'dashed' | 'dotted' }
+    | { type: 'space'; height: number }
+
+/** Two columns side by side, blocks one under another in each; `split`: the left one's share of the width, percent */
+export interface LabelColumns {
+    type: 'columns'
+    split: 25 | 33 | 50 | 67 | 75
+    valign: 'top' | 'middle' | 'bottom'
+    left: LabelLeaf[]
+    right: LabelLeaf[]
+}
+
+export type LabelBlock = LabelLeaf | LabelColumns
+
+/** Where a block came out on the paper, in dots; a text also tells the size and the line step it was set in. */
+export interface LabelPlace {
+    x: number
+    y: number
+    w: number
+    h: number
+    size?: number
+    step?: number
+    pad?: number
+}
+
+export interface Label {
+    /** set once the label is saved on the hub */
+    id?: string
+    name: string
+    frame: 'none' | 'thin' | 'bold' | 'double' | 'round' | 'dashed'
+    density: 'light' | 'medium' | 'dark'
+    blocks: LabelBlock[]
+    updated?: number
+}
+
+export interface LabelSummary {
+    id: string
+    name: string
+    updated: number
+    blocks: number
+}
+
+/** What a print answers: the battery of the printer, when it told it */
+export interface PrintResult {
+    percent: number | null
+    low: boolean
+}
+
 export interface PowerState {
     battery: {
         /** the hub's own charge count */
@@ -2127,6 +2241,63 @@ export const api = {
         saver: (on: boolean) => request<PowerState['saver']>('/api/power/saver', { method: 'POST', body: JSON.stringify({ on }) }),
         bluetooth: (on: boolean) => request<{ on: boolean | null }>('/api/power/bluetooth', { method: 'POST', body: JSON.stringify({ on }) }),
         action: (action: 'shutdown' | 'reboot') => request<{ ok: boolean }>(`/api/power/${action}`, { method: 'POST' })
+    },
+    printer: {
+        get: () => request<PrinterState>('/api/printer'),
+        /** a Bluetooth search, about 10 s */
+        search: () => request<{ devices: PrinterFound[] }>('/api/printer/search', { method: 'POST' }),
+        add: (address: string, name: string) => request<PrinterState>('/api/printer', { method: 'POST', body: JSON.stringify({ address, name }) }),
+        remove: () => request<PrinterState>('/api/printer', { method: 'DELETE' }),
+        on: (on: boolean) => request<PrinterState>('/api/printer/on', { method: 'POST', body: JSON.stringify({ on }) }),
+        /** ask the printer for its state now */
+        check: () => request<PrinterState>('/api/printer/check', { method: 'POST' }),
+        teletype: () => request<TeletypeState>('/api/printer/teletype'),
+        setTeletype: (patch: Partial<Pick<TeletypeState, 'on' | 'radio' | 'alerts' | 'quakes' | 'mesh'>>) =>
+            request<TeletypeState>('/api/printer/teletype', { method: 'POST', body: JSON.stringify(patch) }),
+        test: () => request<PrintResult>('/api/printer/test', { method: 'POST' }),
+        /** The strip `what` (`cards/node/<id>`, `presets/summary?hours=24`...) as it would be printed: a PNG 384 dots wide. */
+        preview: async (what: string): Promise<Blob> => {
+            const [path, query] = what.split('?')
+            const response = await hubFetch(`/api/printer/${path}.png${query ? `?${query}` : ''}`, { cache: 'no-store' })
+            await check(response)
+            return response.blob()
+        },
+        print: (what: string) => request<PrintResult>(`/api/printer/${what}`, { method: 'POST' })
+    },
+    labels: {
+        list: () => request<LabelSummary[]>('/api/printer/labels'),
+        get: (id: string) => request<Label>(`/api/printer/labels/${id}`),
+        save: (label: Label) => request<Label>('/api/printer/labels', { method: 'POST', body: JSON.stringify(label) }),
+        remove: (id: string) => request<LabelSummary[]>(`/api/printer/labels/${id}`, { method: 'DELETE' }),
+        /** The label as it would be printed (a PNG 384 dots wide) and where each of its blocks came out. */
+        preview: async (label: Label, signal?: AbortSignal, width?: number): Promise<{ picture: Blob; layout: Array<LabelPlace | null> }> => {
+            // `width`: the blocks are drawn this many dots wide (one block, as wide as its place on the sheet)
+            const response = await hubFetch(`/api/printer/labels/preview${width ? `?width=${width}` : ''}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(label),
+                signal
+            })
+            await check(response)
+            let layout: Array<LabelPlace | null> = []
+            try {
+                layout = JSON.parse(response.headers.get('X-Label-Layout') ?? '[]') as Array<LabelPlace | null>
+            } catch {
+                // no layout: the paper still shows, nothing on it can be picked
+            }
+            return { picture: await response.blob(), layout }
+        },
+        print: (label: Label, copies: number) =>
+            request<PrintResult>(`/api/printer/labels/print?copies=${copies}`, { method: 'POST', body: JSON.stringify(label) }),
+        /** A picture for a label, already made small by the page. Its id on the hub. */
+        addImage: async (picture: Blob): Promise<string> => {
+            const response = await hubFetch('/api/printer/labels/images', { method: 'POST', headers: { 'Content-Type': picture.type }, body: picture })
+            await check(response)
+            return ((await response.json()) as { id: string }).id
+        },
+        imageUrl: (id: string) => `/api/printer/labels/images/${id}`,
+        /** a face of the labels (sans, sans-bold, serif...): the file the print service draws with */
+        fontUrl: (name: string) => `/api/printer/labels/fonts/${name}`
     },
     hotspot: {
         get: () => request<HotspotState>('/api/hotspot'),

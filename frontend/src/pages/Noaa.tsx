@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 
 import { DongleProblemBar, ServiceOffBar } from '../components/ServiceBar'
 import { Badge, Button, Card, Empty, KeyValue, Notice, PageHead, Tabs, useConfirm, useToast } from '../components/ui'
+import { PrintButton } from '../components/PrintButton'
 import { type Alert, type AlertsStatus, api, type ServiceInfo } from '../lib/api'
 import { dateTime, formatDuration, plural, timeAgo } from '../lib/format'
 import { useHub } from '../lib/hub'
@@ -48,6 +49,12 @@ const AlertRow: React.FC<{ alert: Alert; now: number }> = ({ alert, now }) => {
                           ? `was in effect until ${dateTime(alert.expires)}`
                           : ''}
                 </span>
+                <PrintButton
+                    size='sm'
+                    ghost
+                    what={`cards/hazard/r-${alert.id}`}
+                    title={alert.name}
+                />
             </div>
             <div>{alert.areas.map((a) => a.label).join(' · ') || 'no area given'}</div>
             <div className='dim small'>

@@ -10,8 +10,8 @@ export const Popover: React.FC<{
     label: string
     /** its look: `ctl-pop` (a slider row), `info-pop` (a small card of facts) */
     className: string
-    /** `end`: its right edge under the button's (a menu at the right of a head); centred by default */
-    align?: 'center' | 'end'
+    /** `end`: its right edge under the button's (a menu at the right of a head), `start`: its left edge; centred by default */
+    align?: 'center' | 'end' | 'start'
     onClose: () => void
     children: React.ReactNode
 }> = ({ anchor, label, className, align = 'center', onClose, children }) => {
@@ -22,7 +22,7 @@ export const Popover: React.FC<{
             const a = anchor.getBoundingClientRect()
             const width = box.current?.offsetWidth ?? 240
             const height = box.current?.offsetHeight ?? 60
-            const wanted = align === 'end' ? a.right - width : a.left + a.width / 2 - width / 2
+            const wanted = align === 'end' ? a.right - width : align === 'start' ? a.left : a.left + a.width / 2 - width / 2
             const left = Math.max(8, Math.min(wanted, window.innerWidth - width - 8))
             const beside = a.top + a.height / 2 < window.innerHeight / 2 ? a.bottom + 6 : a.top - height - 6
             // a low window (a phone with its keyboard open): over the button rather than cut off

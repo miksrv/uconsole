@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react'
 
 import { useToast } from '../components/ui'
-import { type AdsbStatus, type AlertsStatus, api, type HazardStatus, type JournalStatus, type MeshStatus, type PowerState, type ServiceAction, type ServiceInfo, type SystemInfo } from './api'
+import { type AdsbStatus, type AlertsStatus, api, type HazardStatus, type JournalStatus, type MeshStatus, type PowerState, type PrinterState, type ServiceAction, type ServiceInfo, type SystemInfo } from './api'
 import { usePoll } from './usePoll'
 
 /** What every page may need, polled once for the whole app. */
@@ -16,12 +16,18 @@ interface Hub {
     hazards?: HazardStatus
     journal?: JournalStatus
     power?: PowerState
+    /** The printer of Settings. Print buttons and the Print section show only while `printing`. */
+    printer?: PrinterState
+    printing: boolean
     /** The device did not answer the last request. */
     offline: boolean
     /** The service whose action is in progress, and the action. */
     busy?: { id: string; action: ServiceAction }
     control: (service: ServiceInfo, action: ServiceAction) => Promise<boolean>
     refreshPower: () => void
+    /** the printer as an action just left it (added, turned on or off, asked) */
+    setPrinter: (printer: PrinterState) => void
+    refreshPrinter: () => void
     refreshAlerts: () => void
     refreshHazards: () => void
     refreshJournal: () => void
@@ -66,6 +72,8 @@ export const HubProvider = ({ local, onSignOut, children }: { local: boolean; on
     const hazards = usePoll(loadHazards, 30000, 60000)
     const power = usePoll(api.power.get, 10000)
     const journal = usePoll(api.journal.status, 15000)
+    // changes only in Settings and after a print, and those tell the hub themselves
+    const printer = usePoll(api.printer.get, 60000)
     const [busy, setBusy] = useState<Hub['busy']>()
 
     const setServices = services.setData
@@ -101,17 +109,21 @@ export const HubProvider = ({ local, onSignOut, children }: { local: boolean; on
             hazards: hazards.data,
             journal: journal.data,
             power: power.data,
+            printer: printer.data,
+            printing: !!printer.data?.added && printer.data.on,
             offline: !!system.error,
             busy,
             control,
             refreshPower: power.refresh,
+            setPrinter: printer.setData,
+            refreshPrinter: printer.refresh,
             refreshAlerts: alerts.refresh,
             refreshHazards: hazards.refresh,
             refreshJournal: journal.refresh,
             refreshMesh: mesh.refresh,
             signOut: onSignOut
         }),
-        [local, system.error, services.data, mesh.data, adsb.data, alerts.data, hazards.data, journal.data, power.data, busy, control, power.refresh, alerts.refresh, hazards.refresh, journal.refresh, mesh.refresh, onSignOut]
+        [local, system.error, services.data, mesh.data, adsb.data, alerts.data, hazards.data, journal.data, power.data, printer.data, printer.setData, printer.refresh, busy, control, power.refresh, alerts.refresh, hazards.refresh, journal.refresh, mesh.refresh, onSignOut]
     )
     return (
         <HubContext.Provider value={value}>

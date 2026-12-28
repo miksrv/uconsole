@@ -4,6 +4,7 @@ import { LineChart } from '../../components/Chart'
 import { FreqLink } from '../../components/FreqLink'
 import { lazyPage } from '../../components/PageGuard'
 import { Badge, Button, Card, Empty, KeyValue, Loading, Notice, orSkeleton, Skeleton, Stat, useConfirm, useToast } from '../../components/ui'
+import { PrintButton } from '../../components/PrintButton'
 import { api } from '../../lib/api'
 import type { LineSpec } from '../../lib/charts'
 import { dateTime, formatDuration, timeAgo } from '../../lib/format'
@@ -163,24 +164,35 @@ export const Flight: React.FC<{ id: number }> = ({ id }) => {
                     icon='journal'
                     href={`#/sondes/log/${id}`}
                     title='Every frame received from this sonde'
+                    aria-label='Its frames'
                 >
-                    Its frames
+                    {/* on a phone the band keeps the icons only */}
+                    <span className='desktop-only'>Its frames</span>
                 </Button>
                 <Button
                     size='sm'
                     icon='map'
                     href={flightMapHref(id)}
                     title='This flight on the map of the section: among the launch sites and the other flights'
+                    aria-label='Among others on the map'
                 >
-                    Among others
+                    <span className='desktop-only'>Among others</span>
                 </Button>
+                <PrintButton
+                    size='sm'
+                    what={`cards/sonde/${id}`}
+                    title={flight ? `Balloon ${flight.serial}` : 'Balloon'}
+                >
+                    <span className='desktop-only'>Print</span>
+                </PrintButton>
                 <Button
                     size='sm'
                     icon='delete'
                     disabled={!flight}
                     onClick={() => void forget()}
+                    aria-label='Forget the flight'
                 >
-                    Forget
+                    <span className='desktop-only'>Forget</span>
                 </Button>
             </div>
             <div className='flight-page'>

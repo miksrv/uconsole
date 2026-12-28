@@ -116,19 +116,40 @@ async def apply() -> list[str]:
             notes.append(f'The radio did not start: {e}')
         finally:
             cache.drop('units')
-        # Bluetooth: turned on for the scans if it was off, and off again after
+        run['bluetooth'] = bool(_run_state().get('bluetooth'))   # the other half's, as it is now
+        write_json(RUN_FILE, run)
+    # Bluetooth: turned on for the scans if it was off, and off again after. Not while the printer prints (it
+    # would be cut off), and not under control_lock: a long job must not hold the services' buttons.
+    async with power.bluetooth_lock:
+        recording, s = gps.get().recording is not None, settings()
+        ours = None
         try:
             if recording and s['bluetooth']:
-                if not run.get('bluetooth') and await power.bluetooth_powered() is False:
+                if not _run_state().get('bluetooth') and await power.bluetooth_powered() is False:
                     await power.set_bluetooth(True)
-                    run['bluetooth'] = True
-            elif run.get('bluetooth'):
-                run['bluetooth'] = False
+                    ours = True
+            elif _run_state().get('bluetooth'):
+                ours = False
                 await power.set_bluetooth(False)
         except RuntimeError as e:
             notes.append(f'Bluetooth: {e}')
-        write_json(RUN_FILE, run)
+        if ours is not None:
+            _own_bluetooth(ours)
     return notes
+
+
+def _own_bluetooth(ours: bool) -> None:
+    """Whether Bluetooth is on because of the track (so the track's end turns it off). Read and written in one
+    go, with no await between: the other half of `apply` writes the same file."""
+    run = _run_state()
+    run['bluetooth'] = ours
+    write_json(RUN_FILE, run)
+
+
+def bluetooth_left_on() -> None:
+    """The printer turned Bluetooth on for a job and leaves it on, because a track that scans began meanwhile:
+    from here it is the track's to turn off."""
+    _own_bluetooth(True)
 
 
 async def settings_saved(before: dict, after: dict) -> list[str]:
@@ -192,7 +213,7 @@ _ANSI = re.compile(r'\x1b\[[0-9;]*m|[\x01\x02]')
 _BT_LINE = re.compile(r'\[(NEW|CHG)\]\s+Device\s+([0-9A-F:]{17})\s*(.*)')
 
 
-async def _bluetooth() -> dict:
+async def bluetooth_scan() -> dict:
     """Every device that advertised during the scan: [address, name, signal in dBm when BlueZ told it, details]
     (a device seen for the first time comes without a signal figure; the next scan has it). Details: what the
     device advertises, read from BlueZ after the scan (`btinfo`, stored form); left out when there are none."""
@@ -240,8 +261,12 @@ class Collectors:
     async def run(self) -> None:
         async def sky():
             return _sky()
+
+        async def bluetooth():
+            async with power.bluetooth_lock:    # not while the printer prints
+                return await bluetooth_scan()
         await asyncio.gather(self._loop('gps', GPS_SECONDS, sky), self._loop('wifi', WIFI_SECONDS, _wifi),
-                             self._loop('bluetooth', BLUETOOTH_SECONDS, _bluetooth))
+                             self._loop('bluetooth', BLUETOOTH_SECONDS, bluetooth))
 
     async def _loop(self, kind: str, interval: float, scan) -> None:
         while True:

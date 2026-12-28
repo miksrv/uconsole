@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.1.0
+
+### Minor Changes
+
+- Printing on a Bluetooth thermal printer (CTP500): the printer is added in Settings, and nothing of printing shows or runs until it is added and turned on
+- Print buttons across the hub: statistics of the uConsole, Mesh, ADS-B and Sensors, a summary of a period, and cards of a mesh node, an aircraft, a sensor, a sonde, a saved point, a track with its map, a weather alert and an earthquake, each with a preview before printing
+- Labels: an editor of your own strips with text typed on the paper, lists with marks or boxes to tick, pictures and photos, QR codes (link, contact, Wi-Fi, place and more), a map of a place, lines, frames and two columns side by side; labels are saved on the uConsole and start from ready beginnings
+- Teletype: chosen events (weather radio alerts, weather alerts, earthquakes nearby, Mesh messages) print the moment they come; off until turned on, and the Health card says whether it is on
+
+### Patch Changes
+
+- Mesh messages are dated by the uConsole's clock, not the radio's, which had run a day ahead; stored messages and nodes are repaired
+- The picker of a point's icon is one shared window
+- A track that ends while a strip prints no longer cuts it: the track and the printer take Bluetooth in turn
+
 ## 1.0.2
 
 ### Patch Changes

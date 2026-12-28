@@ -32,6 +32,7 @@ const SondesPage = lazyPage(() => import('./pages/Sondes').then((m) => ({ defaul
 // Mesh is the largest section (chats, nodes, settings): the Overview does not wait for it
 const MeshPage = lazyPage(() => import('./pages/Mesh').then((m) => ({ default: m.MeshPage })))
 const GpsPage = lazyPage(() => import('./pages/Gps').then((m) => ({ default: m.GpsPage })))
+const LabelsPage = lazyPage(() => import('./pages/Labels').then((m) => ({ default: m.LabelsPage })))
 const AiPage = lazyPage(() => import('./pages/Ai').then((m) => ({ default: m.AiPage })))
 
 const Pages: React.FC = () => {
@@ -56,6 +57,7 @@ const Pages: React.FC = () => {
             >
                 {page === 'overview' && <OverviewPage />}
                 {page === 'journal' && <JournalPage />}
+                {page === 'labels' && <LabelsPage />}
                 {page === 'console' && <ConsolePage />}
                 {page === 'map' && <MapPage />}
                 {page === 'gps' && <GpsPage />}

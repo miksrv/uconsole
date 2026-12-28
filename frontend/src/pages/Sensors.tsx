@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 
 import { DongleProblemBar, ServiceOffBar, useDongleCost } from '../components/ServiceBar'
 import { PageHead, Tabs, useConfirm } from '../components/ui'
+import { PrintButton } from '../components/PrintButton'
 import { api } from '../lib/api'
 import { plural } from '../lib/format'
 import { useService } from '../lib/hub'
@@ -95,6 +96,10 @@ export const SensorsPage: React.FC = () => {
                     ]}
                     value={tab}
                     onChange={go}
+                />
+                <PrintButton
+                    what='presets/sensors'
+                    title='Sensors statistics'
                 />
             </PageHead>
             {service?.problem && (

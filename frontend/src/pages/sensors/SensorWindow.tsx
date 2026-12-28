@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 
 import { LineChart } from '../../components/Chart'
+import { PrintButton } from '../../components/PrintButton'
 import { Badge, Button, Dialog, Empty, KeyValue, Notice, orSkeleton, Skeleton, Stat, Tabs, useConfirm, useToast } from '../../components/ui'
 import { api } from '../../lib/api'
 import type { LineSpec } from '../../lib/charts'
@@ -146,6 +147,14 @@ export const SensorWindow: React.FC<{
             onClose={onClose}
             foot={
                 <>
+                    {sensor && (
+                        <PrintButton
+                            what={`cards/sensor/${id}`}
+                            title={`Sensor ${sensorTitle(sensor)}`}
+                        >
+                            <span className='desktop-only'>Print</span>
+                        </PrintButton>
+                    )}
                     <Button
                         icon='delete'
                         disabled={!sensor}

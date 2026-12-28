@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 
 import { LineChart } from '../../components/Chart'
 import { Badge, Card, Empty, Loading, Stat, Tabs } from '../../components/ui'
+import { PrintButton } from '../../components/PrintButton'
 import { api, type AdsbStatsRow } from '../../lib/api'
 import type { LineSpec } from '../../lib/charts'
 import { dateTime, messageTime } from '../../lib/format'
@@ -59,12 +60,19 @@ export const Stats: React.FC = () => {
                 icon='aircraft'
                 color='sky'
                 aside={
-                    <Tabs
-                        label='Time window'
-                        items={WINDOWS.map((w) => ({ value: w.value, label: w.label }))}
-                        value={hours}
-                        onChange={setHours}
-                    />
+                    <span className='row'>
+                        <Tabs
+                            label='Time window'
+                            items={WINDOWS.map((w) => ({ value: w.value, label: w.label }))}
+                            value={hours}
+                            onChange={setHours}
+                        />
+                        <PrintButton
+                            size='sm'
+                            what='presets/adsb'
+                            title='ADS-B statistics'
+                        />
+                    </span>
                 }
                 pad={false}
             >
