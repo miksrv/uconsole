@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
-from . import (adsb_api, sensors_api, sondes_api, sondes_status, alerts, audio, auth, cache, config, console_api, display, dongle, gps, hazards, hazards_api, health, hotspot, journal, llm,
+from . import (adsb_api, print_api, printer, teletype, sensors_api, sondes_api, sondes_status, alerts, audio, auth, cache, config, console_api, display, dongle, gps, hazards, hazards_api, health, hotspot, journal, llm,
                location, maps, maps_api,
                mesh_api, power, proc, routes_api, routing, sdr_config, search, search_api, services, system, trackrec)
 from .metrics import RANGES, metrics
@@ -54,6 +54,10 @@ async def lifespan(_app: FastAPI):
         ('roads', maps.keep_roads), ('search index', search.keep_indexes), ('addresses', search.keep_addresses))]
     # once per boot: start what ran before the reboot (Meshtastic, ADS-B...)
     tasks.append(asyncio.create_task(_restore_services()))
+    # the print service waits for jobs if a printer is added and turned on (nothing otherwise)
+    tasks.append(asyncio.create_task(_printing()))
+    # the teletype looks for events only while it and the printer are on
+    tasks.append(asyncio.create_task(_kept('teletype', teletype.run)))
     # the services that use the position start now: the position bus gets a fresh fix if the sky allows
     _ask_position('Hub started')
     # the widget's waiting request (/api/journal/news) must not hold the stop: uvicorn waits for open requests
@@ -98,6 +102,7 @@ app.include_router(console_api.router)
 app.include_router(hazards_api.router)
 app.include_router(maps_api.router)
 app.include_router(mesh_api.router)
+app.include_router(print_api.router)
 app.include_router(routes_api.router)
 app.include_router(search_api.router)
 SERVICES = services.load_services()
@@ -265,6 +270,13 @@ async def _watch_dongle() -> None:
                 await services.reconcile(SERVICES)
         except Exception:
             logging.getLogger('dongle').exception('probe failed')
+
+
+async def _printing() -> None:
+    try:
+        await printer.apply()
+    except printer.PrinterError as e:
+        logging.getLogger('printer').warning('%s', e)
 
 
 async def _restore_services() -> None:
