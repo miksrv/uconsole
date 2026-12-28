@@ -264,6 +264,10 @@ async def run(*cmd: str, timeout: float = 20) -> str:
     return out
 
 
+# Bluetooth does one thing at a time: a scan of a track (trackrec.py) or a job of the printer (printer.py)
+bluetooth_lock = asyncio.Lock()
+
+
 async def set_bluetooth(on: bool) -> bool | None:
     """Bluetooth by hand (Power page). Until the next boot: BlueZ turns the adapter on when it starts."""
     try:

@@ -5,3 +5,5 @@ meshtastic==2.7.11
 httpx==0.29.0
 numpy==2.4.6
 dbus-fast==5.2.0
+pillow==13.0.0
+qrcode==8.2

@@ -224,7 +224,8 @@ install -m 0755 "$APP/deploy/uconsole-gauge-clamp" /usr/local/bin/uconsole-gauge
 
 # Desktop widget + hub app window (session of the desktop user)
 # fonts-jetbrains-mono: the widget uses the hub's font; fonts-noto-color-emoji: emoji in mesh chats
-for pkg in gir1.2-gtklayershell-0.1 python3-qrcode fonts-jetbrains-mono fonts-noto-color-emoji; do
+# fonts-dejavu-core, fonts-liberation2: the fonts of the printed strips (hub/print_render.py)
+for pkg in gir1.2-gtklayershell-0.1 python3-qrcode fonts-jetbrains-mono fonts-noto-color-emoji fonts-dejavu-core fonts-liberation2; do
     dpkg -s "$pkg" >/dev/null 2>&1 || apt-get install -y -qq "$pkg" >/dev/null
 done
 install -m 755 "$APP/widget/uconsole-widget.py" /usr/local/bin/uconsole-widget
@@ -299,6 +300,7 @@ install -m 644 "$APP/deploy/uconsole-hub.socket" "$APP/deploy/uconsole-hub.servi
     "$APP/deploy/uconsole-survey.service" "$APP/deploy/uconsole-audio.socket" \
     "$APP/deploy/uconsole-gauge-clamp.service" "$APP/deploy/uconsole-gauge-clamp.timer" \
     "$APP/deploy/uconsole-mesh-guard.service" \
+    "$APP/deploy/uconsole-print.socket" "$APP/deploy/uconsole-print.service" \
     /etc/systemd/system/
 # Web console: its shells belong to the desktop user
 sed "s/@USER@/$DESKTOP_USER/" "$APP/deploy/uconsole-console.service" > /etc/systemd/system/uconsole-console.service
@@ -326,5 +328,7 @@ systemctl start uconsole-hub.service
 # another service or a desktop app holds is not taken
 systemctl try-restart uconsole-mesh.service uconsole-noaa.service uconsole-adsb.service uconsole-sdr.service \
     uconsole-sensors.service uconsole-sondes.service uconsole-survey.service
+# the print service runs for the time of a job only: its next start has the new code (its socket stays as the hub left it)
+systemctl stop uconsole-print.service 2>/dev/null || true
 sleep 2
 systemctl is-active uconsole-hub.service

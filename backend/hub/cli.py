@@ -13,7 +13,7 @@ from . import auth, meshdb, services
 POLKIT_USER = 'uconsole-hub'
 
 # Units the hub drives itself, outside services.toml
-INTERNAL_UNITS = ['uconsole-powersave.service']
+INTERNAL_UNITS = ['uconsole-powersave.service', 'uconsole-print.socket', 'uconsole-print.service']
 
 # Other polkit actions the hub may perform without a password
 ALLOWED_ACTIONS = [

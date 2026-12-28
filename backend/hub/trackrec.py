@@ -192,7 +192,7 @@ _ANSI = re.compile(r'\x1b\[[0-9;]*m|[\x01\x02]')
 _BT_LINE = re.compile(r'\[(NEW|CHG)\]\s+Device\s+([0-9A-F:]{17})\s*(.*)')
 
 
-async def _bluetooth() -> dict:
+async def bluetooth_scan() -> dict:
     """Every device that advertised during the scan: [address, name, signal in dBm when BlueZ told it, details]
     (a device seen for the first time comes without a signal figure; the next scan has it). Details: what the
     device advertises, read from BlueZ after the scan (`btinfo`, stored form); left out when there are none."""
@@ -240,8 +240,12 @@ class Collectors:
     async def run(self) -> None:
         async def sky():
             return _sky()
+
+        async def bluetooth():
+            async with power.bluetooth_lock:    # not while the printer prints
+                return await bluetooth_scan()
         await asyncio.gather(self._loop('gps', GPS_SECONDS, sky), self._loop('wifi', WIFI_SECONDS, _wifi),
-                             self._loop('bluetooth', BLUETOOTH_SECONDS, _bluetooth))
+                             self._loop('bluetooth', BLUETOOTH_SECONDS, bluetooth))
 
     async def _loop(self, kind: str, interval: float, scan) -> None:
         while True:

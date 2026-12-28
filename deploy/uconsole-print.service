@@ -1,0 +1,20 @@
+[Unit]
+Description=uConsole Hub print service (draws a strip and sends it to the Bluetooth thermal printer)
+Requires=uconsole-print.socket
+After=uconsole-print.socket bluetooth.service
+
+[Service]
+User=uconsole-hub
+Group=uconsole-hub
+WorkingDirectory=/opt/uconsole-hub/backend
+# Started by the first request on the socket; leaves by itself after two idle minutes (a clean exit: not restarted)
+ExecStart=/opt/uconsole-hub/venv/bin/python -m hub.print_daemon
+# what a strip is made of is read here, never written (the hub is the one writer of printer.json)
+ReadOnlyPaths=/var/lib/uconsole-hub
+# a strip is a few megabytes; a label that asks for gigabytes is a mistake (or worse) and ends the job, not the device
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# no [Install]: started through its socket only
