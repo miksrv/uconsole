@@ -150,6 +150,19 @@ def county(fips: str) -> dict | None:
     return _state(fips[:2]).get(fips) if re.fullmatch(r'\d{5}', fips) else None
 
 
+def shores(box: tuple[float, float, float, float], tolerance: float) -> list[list]:
+    """The outer rings of the counties that touch a box (west, south, east, north), thinned: land for a small map."""
+    west, south, east, north = box
+    touches = lambda b: b[0] <= east and b[2] >= west and b[1] <= north and b[3] >= south
+    rings = []
+    for fips, state_box in _index().get('states', {}).items():
+        if touches(state_box):
+            for found in _state(fips).values():
+                if touches(found['bbox']):
+                    rings += [polygon[0] for polygon in _polygons(thinned(found['geometry'], tolerance))]
+    return rings
+
+
 def state_bbox(fips: str) -> list[float] | None:
     return _index().get('states', {}).get(fips)
 

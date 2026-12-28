@@ -25,14 +25,13 @@ the maps (the user's own, and whatever moved with the user on that track). A cha
 index again."""
 
 import json
-import math
 import sqlite3
 import threading
 import time
 
 from . import btinfo, companions, sensorsdb
 from .config import STATE_DIR
-from .geo import TRACK_BRIDGE_S, WEB_MERCATOR_LAT, Placer
+from .geo import TRACK_BRIDGE_S, Placer, tile_lat_lon, tile_xy
 
 DB_PATH = STATE_DIR / 'heard.db'
 VERSION = 4            # of the index: another number in the file means "build again"
@@ -92,17 +91,13 @@ _pending = 0
 def cell(lat: float, lon: float, level: int = FINEST) -> tuple[int, int]:
     """The web-mercator cell (x, y) of a place: the tile of that zoom it falls in."""
     n = 1 << level
-    lat = max(-WEB_MERCATOR_LAT, min(WEB_MERCATOR_LAT, lat))
-    x = int((lon + 180) / 360 * n)
-    y = int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-    return min(n - 1, max(0, x)), min(n - 1, max(0, y))
+    x, y = tile_xy(lat, lon, level)
+    return min(n - 1, max(0, int(x))), min(n - 1, max(0, int(y)))
 
 
 def cell_centre(x: float, y: float, level: int) -> tuple[float, float]:
     """(lon, lat) of the middle of a cell."""
-    n = 1 << level
-    lon = (x + 0.5) / n * 360 - 180
-    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 0.5) / n))))
+    lat, lon = tile_lat_lon(x + 0.5, y + 0.5, level)
     return lon, lat
 
 

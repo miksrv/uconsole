@@ -48,5 +48,17 @@ def write_text(path: Path, text: str) -> None:
         raise
 
 
+def write_bytes(path: Path, data: bytes) -> None:
+    """The same for a file that is not text (a picture of a label)."""
+    path = Path(path)
+    tmp = path.with_name(f'{path.name}.{os.getpid()}-{threading.get_ident()}.tmp')
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def write_json(path: Path, data, **dumps) -> None:
     write_text(path, json.dumps(data, **dumps))

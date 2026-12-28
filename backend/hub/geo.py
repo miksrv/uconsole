@@ -6,6 +6,8 @@ import math
 
 EARTH_M = 6371008.8  # mean radius
 WEB_MERCATOR_LAT = 85.0511  # where the square web map ends
+EQUATOR_KM = 40075.0  # around the Earth: the width of the square web map
+KM_A_DEGREE = 111.32  # of latitude, and of longitude at the equator
 
 
 def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -24,6 +26,31 @@ def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     y = math.sin(l2 - l1) * math.cos(p2)
     x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(l2 - l1)
     return (math.degrees(math.atan2(y, x)) + 360) % 360
+
+
+# The square web map (web mercator): tiles of every map here, the cells of what was heard, the search index.
+
+def mercator_y(lat: float) -> float:
+    """How far down the square web map a latitude is: 0 at its northern edge, 1 at the southern."""
+    lat = max(-WEB_MERCATOR_LAT, min(WEB_MERCATOR_LAT, lat))
+    return (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
+
+
+def mercator_lat(y: float) -> float:
+    """The latitude that far down the square web map (0 to 1)."""
+    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
+
+
+def tile_xy(lat: float, lon: float, z: int) -> tuple[float, float]:
+    """A place in tiles of a zoom, as fractions: `int()` of them is the tile, the rest the place inside it."""
+    n = 1 << z
+    return (lon + 180) / 360 * n, mercator_y(lat) * n
+
+
+def tile_lat_lon(x: float, y: float, z: int) -> tuple[float, float]:
+    """(lat, lon) of a place given in tiles of a zoom; whole numbers are a tile's north-west corner."""
+    n = 1 << z
+    return mercator_lat(y / n), x / n * 360 - 180
 
 
 def check_bbox(bbox: list[float], max_lat: float = WEB_MERCATOR_LAT) -> tuple[float, float, float, float]:

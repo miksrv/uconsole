@@ -16,7 +16,6 @@ position popup reads the height there. It is an overlay: never offered as a base
 
 import asyncio
 import logging
-import math
 import re
 import sqlite3
 import threading
@@ -343,14 +342,12 @@ def _span(bbox: list[float], z: int) -> tuple[int, int, int, int]:
     west, south, east, north = _check_bbox(bbox)
     n = 1 << z
 
-    def col(lon: float) -> int:
-        return min(n - 1, max(0, int((lon + 180) / 360 * n)))
+    def tile(lat: float, lon: float) -> tuple[int, int]:
+        x, y = geo.tile_xy(lat, lon, z)
+        return min(n - 1, max(0, int(x))), min(n - 1, max(0, int(y)))
 
-    def row(lat: float) -> int:
-        r = math.radians(lat)
-        return min(n - 1, max(0, int((1 - math.asinh(math.tan(r)) / math.pi) / 2 * n)))
-
-    return col(west), col(east - 1e-9), row(north), row(south + 1e-9)
+    (x0, y0), (x1, y1) = tile(north, west), tile(south + 1e-9, east - 1e-9)
+    return x0, x1, y0, y1
 
 
 def count(bbox: list[float], minzoom: int, maxzoom: int) -> int:
