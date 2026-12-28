@@ -43,7 +43,8 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r backend/requirements.txt
-          sudo apt-get update -qq && sudo apt-get install -y -qq multimon-ng
+          # multimon-ng: the SAME self-test; the fonts: what the printed strips are set in (hub/print_render.py)
+          sudo apt-get update -qq && sudo apt-get install -y -qq multimon-ng fonts-dejavu-core fonts-liberation2
 
       - name: Compile
         run: python -m compileall -q backend/hub widget
@@ -56,7 +57,7 @@ jobs:
       - name: Self-tests
         run: |
           failed=0
-          for test in modes gauge sdr_dsp same_selftest btinfo companions sondesdb 'sondes_daemon --selftest' sdr_sondes sdr_scope routing; do
+          for test in modes gauge sdr_dsp same_selftest btinfo companions sondesdb 'sondes_daemon --selftest' sdr_sondes sdr_scope routing ctp500 print_render print_map print_strips print_label labels teletype; do
               echo "::group::$test"
               # shellcheck disable=SC2086  # a name and its option
               python -m hub.$test || { echo "::error::$test failed"; failed=1; }
