@@ -17,6 +17,8 @@ import { Badge, type BadgeTone, Button } from './ui'
 const NAV: Array<{ page: Page; label: string; icon: IconName; section?: string }> = [
     { page: 'overview', label: 'Overview', icon: 'overview' },
     { page: 'journal', label: 'Journal', icon: 'journal' },
+    // only while a printer is added and turned on (nothing of printing shows without one)
+    { page: 'labels', label: 'Labels', icon: 'label' },
     { page: 'console', label: 'Console', icon: SECTIONS.console.icon },
     { page: 'map', label: 'Map', icon: 'map', section: 'Field' },
     { page: 'gps', label: 'GPS', icon: 'satellite' },
@@ -201,7 +203,7 @@ export const Layout: React.FC<{ page: Page; children: React.ReactNode }> = ({ pa
                     </Button>
                 </div>
                 <nav className='nav'>
-                    {NAV.map((item) => {
+                    {NAV.filter((item) => item.page !== 'labels' || hub.printing).map((item) => {
                         const mark = badge(item.page)
                         return (
                             <React.Fragment key={item.page}>
