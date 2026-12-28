@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react'
 
+import { PrintButton } from '../../components/PrintButton'
 import { Badge, Button, Dialog, Empty, KeyValue, Notice, orSkeleton, Skeleton, SkeletonRows } from '../../components/ui'
 import { lazyPage } from '../../components/PageGuard'
 import { api } from '../../lib/api'
@@ -73,6 +74,13 @@ export const AircraftDialog: React.FC<{ hex: string; onClose: () => void }> = ({
             }
             foot={
                 <>
+                    {/* printing stands first in the foot; a phone keeps its icon only */}
+                    <PrintButton
+                        what={`cards/aircraft/${hex}`}
+                        title={`Aircraft ${name}`}
+                    >
+                        <span className='desktop-only'>Print</span>
+                    </PrintButton>
                     {live && (
                         <Button
                             icon='map'

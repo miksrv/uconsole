@@ -5,6 +5,7 @@ import { MetricCharts, RangeTabs, type ResourceKey } from '../components/MetricC
 import { useDongleCost } from '../components/ServiceBar'
 import { ServiceState, serviceTile } from '../components/sections'
 import { Badge, Button, Card, Dialog, Empty, Loading, Meter } from '../components/ui'
+import { PrintButton } from '../components/PrintButton'
 import { type MetricsRange, type ServiceInfo } from '../lib/api'
 import { batteryEstimate, batteryTone, formatBytes, formatRate, ipv4Addresses, loadTone, messageTime, percent, type Tone } from '../lib/format'
 import { useHub, useSystem } from '../lib/hub'
@@ -264,6 +265,27 @@ export const OverviewPage: React.FC = () => {
                         title='Services'
                         icon='services'
                         pad={false}
+                        aside={
+                            <span className='row'>
+                                <PrintButton
+                                    size='sm'
+                                    ghost
+                                    periods
+                                    what='presets/summary'
+                                    title='Summary'
+                                >
+                                    Summary
+                                </PrintButton>
+                                <PrintButton
+                                    size='sm'
+                                    ghost
+                                    what='presets/overall'
+                                    title='Statistics'
+                                >
+                                    Statistics
+                                </PrintButton>
+                            </span>
+                        }
                     >
                         {hub.services ? (
                             hub.services

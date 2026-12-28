@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { Icon } from '../../components/Icon'
+import { PrintButton } from '../../components/PrintButton'
 import { Button, useConfirm, useToast } from '../../components/ui'
 import { api, type Track } from '../../lib/api'
 import { formatDistance } from '../../map/geo'
@@ -59,6 +60,12 @@ export const TrackRow: React.FC<{
             >
                 GPX
             </Button>
+            <PrintButton
+                what={`cards/track/${track.id}`}
+                title={track.name}
+                size='sm'
+                ghost
+            />
             <Button
                 variant='ghost'
                 size='sm'

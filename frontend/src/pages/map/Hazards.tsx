@@ -9,6 +9,8 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { FreqLink } from '../../components/FreqLink'
 import { Icon } from '../../components/Icon'
 import { Badge, Button, Switch } from '../../components/ui'
+import { PrintButton } from '../../components/PrintButton'
+import { useHub } from '../../lib/hub'
 import { api, type HazardAlert, type HazardMap, type HazardStatus } from '../../lib/api'
 import { dateTime, messageTime, timeAgo } from '../../lib/format'
 import { usePoll } from '../../lib/usePoll'
@@ -377,6 +379,7 @@ const acresText = (acres: unknown): string =>
 const AlertBody: React.FC<{ props: Props }> = ({ props }) => {
     const id = String(props.id)
     const radio = props.source === 'radio'
+    const { printing } = useHub()
     const [detail, setDetail] = useState<HazardAlert>()
     useEffect(() => {
         setDetail(undefined)
@@ -427,14 +430,22 @@ const AlertBody: React.FC<{ props: Props }> = ({ props }) => {
                     </div>
                 )
             )}
-            {radio && (
+            {(radio || printing) && (
                 <div className='popup-actions'>
-                    <Button
-                        icon='noaa'
-                        href='#/noaa'
+                    {radio && (
+                        <Button
+                            icon='noaa'
+                            href='#/noaa'
+                        >
+                            NOAA
+                        </Button>
+                    )}
+                    <PrintButton
+                        what={`cards/hazard/${encodeURIComponent(id)}`}
+                        title={String(props.title ?? 'Alert')}
                     >
-                        NOAA
-                    </Button>
+                        Print
+                    </PrintButton>
                 </div>
             )}
         </>
@@ -478,8 +489,8 @@ export const HazardPopup: React.FC<PopupProps> = ({ ids, at, data, format, onFor
                 origin={origin}
                 onClose={onClose}
             >
-                {typeof props.url === 'string' && (
-                    <div className='popup-actions'>
+                <div className='popup-actions'>
+                    {typeof props.url === 'string' && (
                         <Button
                             icon='external'
                             href={props.url}
@@ -487,8 +498,14 @@ export const HazardPopup: React.FC<PopupProps> = ({ ids, at, data, format, onFor
                         >
                             USGS
                         </Button>
-                    </div>
-                )}
+                    )}
+                    <PrintButton
+                        what={`cards/hazard/${encodeURIComponent(id)}`}
+                        title={`Earthquake M ${Number(props.mag).toFixed(1)}`}
+                    >
+                        Print
+                    </PrintButton>
+                </div>
             </InfoPopup>
         )
     }
