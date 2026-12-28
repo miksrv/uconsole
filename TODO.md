@@ -285,6 +285,23 @@ The phone cannot be left measuring all night; the uConsole can. The Radiacode ac
 - [ ] Alerts: a threshold or a jump over the own background goes to the journal, desktop, widget and sound like NOAA and Hazards; the current dose as a widget line.
 - [ ] Send a reading to a mesh channel with a button (never automatic). A reading as a field note on the map.
 
+## Printing (Bluetooth thermal printer)
+
+Requirements, use cases and stages: `docs/PRINTING.md` (2026-12-27).
+
+- [x] Stage 1a: the print service and the printer in Settings: add, switch, state, test print, remove (2026-12-27; `docs/notes/printing.md`).
+- [x] Stage 1b, first presets: uConsole statistics, Mesh statistics, ADS-B statistics, with a preview over the API (2026-12-27).
+- [x] Stage 1b: every strip in the approved look; the Summary (24 h, the period can be chosen) and the track with its map, with a preview over the API (2026-12-27; not printed yet).
+- [x] Stage 1c, cards: mesh node, aircraft, sensor, point (QR code with a `geo:` link), with the Print button and its preview in their windows and in a track's row (2026-12-27; not printed yet).
+- [x] Stage 1c, the rest: statistics drawn (uConsole, Mesh, ADS-B, Sensors), cards of a sonde, an alert and an earthquake, the buttons on the pages, the printer as one line in Settings (2026-12-27; not printed yet).
+- [x] Teletype: chosen events print as they come (2026-12-27; never turned on on the device yet).
+- [ ] Printing: print the new strips on paper and look at them; turn the teletype on and see an event come out.
+- [ ] Mesh: check that a message received after the clock fix of 2026-12-27 shows the right time (`docs/notes/mesh.md`).
+- [x] Stage 2: the Labels page, an editor of the user's own strips: text typed on the paper, pictures and photos, QR codes (link, contact, Wi-Fi, place...), a map of a place, lines, frames, beginnings, saved labels, how dark it prints, copies (2026-12-27; seen in the browser, nothing printed yet).
+- [ ] Labels: try the page on a phone (a photo from the camera, typing on the paper).
+- [ ] Labels: print a photo in its three ways and the three darknesses on paper; see that a long dense strip comes out whole and that several copies do.
+- [ ] Later: teletype. Messages from the mesh channels where it is allowed print by themselves as they come, while a printer is added (user's idea).
+
 ## Ideas
 
 Ideas from 2026-12-14, most useful first. Already in the roadmap and not repeated here: Radiacode, Kiwix, GPS time sync, encrypted vault.
