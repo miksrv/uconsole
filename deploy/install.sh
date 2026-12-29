@@ -223,9 +223,10 @@ install -m 0755 "$APP/deploy/uconsole-gauge-clamp" /usr/local/bin/uconsole-gauge
 (cd "$APP/backend" && "$APP/venv/bin/python" -m hub.cli polkit) > /etc/polkit-1/rules.d/50-uconsole-hub.rules
 
 # Desktop widget + hub app window (session of the desktop user)
-# fonts-jetbrains-mono: the widget uses the hub's font; fonts-noto-color-emoji: emoji in mesh chats
+# fonts-inter (the widget and the desktop) comes with the look below; fonts-noto-color-emoji: emoji in mesh chats
 # fonts-dejavu-core, fonts-liberation2: the fonts of the printed strips (hub/print_render.py)
-for pkg in gir1.2-gtklayershell-0.1 python3-qrcode fonts-jetbrains-mono fonts-noto-color-emoji fonts-dejavu-core fonts-liberation2; do
+# swayidle, swaylock: the widget turns the screen off and locks it with them when nobody touches the device
+for pkg in swayidle swaylock gir1.2-gtklayershell-0.1 python3-qrcode fonts-noto-color-emoji fonts-dejavu-core fonts-liberation2; do
     dpkg -s "$pkg" >/dev/null 2>&1 || apt-get install -y -qq "$pkg" >/dev/null
 done
 install -m 755 "$APP/widget/uconsole-widget.py" /usr/local/bin/uconsole-widget
@@ -247,13 +248,21 @@ if [ -z "$DESKTOP_HOME" ] || [ ! -d "$DESKTOP_HOME" ]; then
     exit 1
 fi
 install -d -o "$DESKTOP_USER" -g "$DESKTOP_USER" "$DESKTOP_HOME/Desktop"
+# Only a file that differs is written: pcmanfm takes a replaced file for a new icon, forgets the place the user
+# gave it and puts it into the first free cell (seen 2026-12-29: a deploy scattered the icons).
+desktop_changed=
 for f in "$APP"/widget/desktop/*.desktop; do
-    install -o "$DESKTOP_USER" -g "$DESKTOP_USER" -m 644 "$f" "$DESKTOP_HOME/Desktop/$(basename "$f")"
+    icon="$DESKTOP_HOME/Desktop/$(basename "$f")"
+    if ! cmp -s "$f" "$icon"; then
+        install -o "$DESKTOP_USER" -g "$DESKTOP_USER" -m 644 "$f" "$icon"
+        desktop_changed=1
+    fi
 done
 # libfm asks "Execute File?" for every .desktop file on the desktop that is not a link into /usr/share,
 # whatever its mode (fm_file_info_is_executable_type). Its own setting "Don't ask options on launch
 # executable file" (quick_exec) turns the question off; a running desktop is told to read it again.
 conf="$DESKTOP_HOME/.config/libfm/libfm.conf"
+reconfigure=
 if ! grep -qs '^quick_exec=1' "$conf"; then
     if [ ! -f "$conf" ]; then
         install -d -o "$DESKTOP_USER" -g "$DESKTOP_USER" "$DESKTOP_HOME/.config" "$DESKTOP_HOME/.config/libfm"
@@ -266,6 +275,18 @@ if ! grep -qs '^quick_exec=1' "$conf"; then
     else
         printf '\n[config]\nquick_exec=1\n' >> "$conf"
     fi
+    reconfigure=1
+fi
+for f in /usr/share/applications/uconsole-*.desktop "$DESKTOP_HOME"/Desktop/uconsole-*.desktop; do
+    name=$(basename "$f")
+    if [ -f "$f" ] && [ "$name" != uconsole-hub.desktop ] && [ ! -f "$APP/widget/desktop/$name" ]; then
+        rm -f "$f"
+        desktop_changed=1
+    fi
+done
+# The running desktop reads its settings again, and the places of the icons with them: pcmanfm takes a launcher
+# written again for a new icon and forgets the place the user gave it; its file still has it.
+if [ -n "$reconfigure" ] || [ -n "$desktop_changed" ]; then
     run="/run/user/$(id -u "$DESKTOP_USER")"
     profile=$(pgrep -u "$DESKTOP_USER" -a -x pcmanfm | sed -n 's/.*--profile \([^ ]*\).*/\1/p' | head -1) || true
     if [ -S "$run/wayland-0" ] && [ -n "$profile" ]; then
@@ -273,12 +294,29 @@ if ! grep -qs '^quick_exec=1' "$conf"; then
             pcmanfm --reconfigure --profile "$profile" >/dev/null 2>&1 || true
     fi
 fi
-for f in /usr/share/applications/uconsole-*.desktop "$DESKTOP_HOME"/Desktop/uconsole-*.desktop; do
-    name=$(basename "$f")
-    if [ -f "$f" ] && [ "$name" != uconsole-hub.desktop ] && [ ! -f "$APP/widget/desktop/$name" ]; then
-        rm -f "$f"
+# Icon theme "uConsole": the panel's status icons and menu button drawn like the hub's icons, the rest is PiXflat.
+# Only installed here; the saved look below is what turns it on.
+rm -rf /usr/share/icons/uConsole
+cp -r "$APP/widget/icon-theme/uConsole" /usr/share/icons/uConsole
+chmod -R a+rX /usr/share/icons/uConsole
+# The look of the desktop (theme, icons, fonts, titlebars, the panel's widgets, wallpaper, icon grid and places):
+# deploy/desktop-look/saved, taken from a device with deploy/look-save.sh. Applied once, and again only when the
+# look in the repo has changed, so what the user changes on the device afterwards stays.
+look="$APP/deploy/desktop-look"
+if [ -d "$look/saved" ]; then
+    while read -r pkg; do
+        [ -z "$pkg" ] || dpkg -s "$pkg" >/dev/null 2>&1 || apt-get install -y -qq "$pkg" >/dev/null </dev/null
+    done < "$look/packages"
+    mark="$DESKTOP_HOME/.config/uconsole-hub/look-applied"
+    sum=$(cat "$look"/saved/* | sha256sum | cut -d' ' -f1)
+    if [ "$(cat "$mark" 2>/dev/null || true)" != "$sum" ]; then
+        echo '>>> Applying the look of the desktop'
+        if runuser -u "$DESKTOP_USER" -- "$look/look" apply "$look/saved"; then
+            runuser -u "$DESKTOP_USER" -- mkdir -p "$(dirname "$mark")"
+            echo "$sum" | runuser -u "$DESKTOP_USER" -- tee "$mark" >/dev/null
+        fi
     fi
-done
+fi
 for f in /usr/share/uconsole-hub/icons/*.svg; do
     if [ ! -f "$APP/widget/icons/$(basename "$f")" ]; then
         rm -f "$f"

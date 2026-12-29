@@ -65,6 +65,7 @@ Backups are in `backups/` on your computer, out of git: they hold the private ke
 
 - `http://<host>.local` opens the hub, Overview shows the battery and services.
 - Mesh shows your node and new messages arrive.
+- The desktop has the look saved in the repo (dark theme, icons, Inter, the panel's widgets, wallpaper, places of the icons). It is applied once; what was there before is in `~/.local/share/uconsole-hub/look-backup`.
 - On the uConsole: the widget in the top right corner, the section icons on the desktop (Mesh, NOAA, ADS-B, SDR, Sensors, Local AI, Map, GPS, Journal) open their sections in under a second, the hub button on the top panel.
 - Overview > GPS card: set the location again if there is no GPS fix (it is not backed up). Track settings, Hazards from the internet (Settings) and the ADS-B databases (ADS-B > Settings) are set again too.
 - Maps: download the offline regions again if needed.
