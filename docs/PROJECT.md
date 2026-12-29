@@ -76,7 +76,7 @@ Key rules:
 5. ✅ **Maps**: online map while there is internet, offline vector maps (region download in the hub), live GPS, station, Meshtastic nodes and aircraft on the map, track recording with GPX export (hub + widget).
 6. ✅ **Radio**: NOAA Weather Radio SAME alerts (hub banner, widget, desktop notification with a siren), the hub's own SDR receiver (waterfall, NFM / AM / SSB / WFM audio in the browser, bookmarks, scanner, recordings; it replaced OpenWebRX+). What it still lacks is in [`TODO.md`](../TODO.md).
 7. ✅ **Local AI chat**: Ollama behind the hub, streaming, history in the browser.
-   ✅ **UI**: sidebar layout, light and dark themes, phone layout, resource charts, web console; desktop widget in the same look.
+   ✅ **UI**: sidebar layout, light and dark themes, phone layout, resource charts, web console; desktop widget in the look of the system.
    ✅ **Journal**: one feed of what happened (messages, alerts, aircraft emergencies, power, GPS, services, power loss), with "since you last looked".
    ✅ **Sensors**: 433 MHz sensors through `rtl_433` (weather stations, tire pressure, remotes), each with its readings, log and the places it was heard.
    ✅ **Hazards**: weather alerts, earthquakes and wildfires of the state from the internet, on the map; what is near is told.

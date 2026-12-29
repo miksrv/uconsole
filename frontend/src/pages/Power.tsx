@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 import { screenChanged } from '../components/DeviceControls'
 import { MetricCard } from '../components/MetricCharts'
@@ -6,6 +6,55 @@ import { Badge, Button, Card, Empty, Meter, PageHead, SettingRow, Stat, Switch, 
 import { api } from '../lib/api'
 import { batteryEstimate, batteryTone } from '../lib/format'
 import { useHub } from '../lib/hub'
+
+/** Minutes without input after which the screen goes off; 0 = never */
+const IDLE_MINUTES = [0, 1, 2, 5, 10, 30]
+
+const IdleSelect: React.FC<{ name: string; value: number; save: (minutes: number) => Promise<unknown> }> = ({ name, value, save }) => {
+    const hub = useHub()
+    const toast = useToast()
+    const [busy, setBusy] = useState(false)
+    // what was picked, until the hub's answer carries it
+    const [picked, setPicked] = useState<number>()
+    useEffect(() => setPicked(undefined), [value])
+    const shown = picked ?? value
+
+    const pick = async (minutes: number) => {
+        setPicked(minutes)
+        setBusy(true)
+        try {
+            await save(minutes)
+            hub.refreshPower()
+        } catch (e) {
+            setPicked(undefined)
+            toast(`${name}: ${(e as Error).message}`, 'error')
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return (
+        <span className='row select-pair'>
+            <select
+                aria-label={name}
+                value={shown}
+                disabled={busy}
+                onChange={(e) => void pick(Number(e.target.value))}
+            >
+                {[...new Set([...IDLE_MINUTES, shown])]
+                    .sort((a, b) => a - b)
+                    .map((m) => (
+                        <option
+                            key={m}
+                            value={m}
+                        >
+                            {m ? `${m} min` : 'Never'}
+                        </option>
+                    ))}
+            </select>
+        </span>
+    )
+}
 
 const BatteryCard: React.FC = () => {
     const hub = useHub()
@@ -197,6 +246,36 @@ const SaverCard: React.FC = () => {
                     '…'
                 )}
             </SettingRow>
+            <SettingRow
+                label
+                name='Screen off when idle'
+                hint='After this long without input; any key wakes it. Not while an SDR program or a game is on it.'
+            >
+                {saver ? (
+                    <IdleSelect
+                        name='Screen off when idle'
+                        value={saver.screenOffAfter}
+                        save={(m) => api.display.set({ idleMinutes: m })}
+                    />
+                ) : (
+                    '…'
+                )}
+            </SettingRow>
+            <SettingRow
+                label
+                name='Lock when idle'
+                hint="After this long without input the screen asks for the device user's password. Alerts keep working."
+            >
+                {saver ? (
+                    <IdleSelect
+                        name='Lock when idle'
+                        value={saver.lockAfter}
+                        save={(m) => api.display.set({ lockMinutes: m })}
+                    />
+                ) : (
+                    '…'
+                )}
+            </SettingRow>
         </Card>
     )
 }
@@ -269,6 +348,9 @@ export const PowerPage: React.FC = () => (
         <div className='grid-2'>
             <div className='stack-cards'>
                 <BatteryCard />
+                <SaverCard />
+            </div>
+            <div className='stack-cards'>
                 <MetricCard
                     title='History'
                     color='green'
@@ -276,9 +358,6 @@ export const PowerPage: React.FC = () => (
                     range='1h'
                     label='Battery'
                 />
-            </div>
-            <div className='stack-cards'>
-                <SaverCard />
                 <ShutdownCard />
             </div>
         </div>

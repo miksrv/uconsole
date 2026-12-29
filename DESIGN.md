@@ -15,7 +15,7 @@ How the hub (web UI) and the desktop widget look and behave. Follow this when ad
 - A new token is defined in both themes (light `:root` and dark `[data-theme='dark']`).
 - Three exceptions, each documented where it lives: paint on the map (`frontend/src/map/colors.ts`, must read on any basemap), chart series (`--chart-N`) and the waterfall colour scale of the Receiver (`frontend/src/pages/sdr/Scope.tsx`: signal strength as colour, on a scope that is dark in both themes).
 - Three more places keep fixed colours because the theme does not apply to them: the terminal of the web console (`.terminal` in `styles.css` and the xterm palette in `pages/Console.tsx`: dark in both themes, like any terminal), the tab icon (`lib/favicon.ts`: drawn on a canvas, outside the page's CSS) and the QR code (`.qr` in `styles.css`: a white plate so a camera reads it in the dark theme too).
-- The widget (`widget/uconsole-widget.py`) repeats the dark tokens by value. When a token changes, change it there too.
+- The widget (`widget/uconsole-widget.py`) looks like the system, not like the hub's pages (the user, 2026-12-29): the panel's grey for the card, the windows' corner radius (5 px), the system font (Inter), neutral greys for text and controls. It repeats by value only the state colours and the pills of the dark tokens. When one of those changes, change it there too.
 
 ## 3. Colour
 
@@ -33,7 +33,7 @@ How the hub (web UI) and the desktop widget look and behave. Follow this when ad
 
 ## 4. Typography
 
-- One family everywhere: JetBrains Mono (bundled). Hierarchy comes from size and weight, not from other fonts.
+- One family everywhere in the hub: JetBrains Mono (bundled); the widget uses the system's font, Inter. Hierarchy comes from size and weight, not from other fonts.
 - Sizes: 13 px body, 12 to 12.5 px controls and lists, 11 to 11.5 px hints, 10.5 px uppercase section labels with letter spacing. Big figures 20 to 24 px, weight 600.
 - Sentence case. Uppercase only for small section labels.
 - Numbers carry their unit (`4.9 W`, `±15 m`, `047° NE`). Long text truncates with an ellipsis in one-line rows and wraps in notes.

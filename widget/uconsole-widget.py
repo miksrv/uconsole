@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """uConsole Hub desktop widget.
 
-A card on the desktop layer (wlr-layer-shell, labwc) in the hub's look: how to reach the hub from
+A card on the desktop layer (wlr-layer-shell, labwc) in the system's look (the panel's grey, the windows' corners, the system font): how to reach the hub from
 another device, the hotspot switch with its QR code, messages, alerts, the track, services, power.
 All data comes from the hub API on localhost (local requests need no password).
 
@@ -12,9 +12,11 @@ runs with the screen off too, when the card itself asks for nothing.
 """
 
 import array
+import ctypes
 import json
 import math
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -27,13 +29,14 @@ import gi
 
 gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
-from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
 
 HUB = 'http://127.0.0.1'
 # Idle cost matters more than freshness here: a click refreshes at once anyway
 REFRESH_SECONDS = 10
 BACKLIGHT = '/sys/class/backlight/backlight@0/brightness'
 APP_COMMAND = ['/usr/local/bin/uconsole-hub-app']
+_LIBC = ctypes.CDLL(None)
 HOTSPOT_URL = 'http://10.42.0.1'
 WIDTH = 304
 # Sounds are made once per login into RAM: no sound files in the repo
@@ -42,58 +45,60 @@ SOUND_RATE = 22050
 NEWS_WAIT = 50          # seconds the hub holds the request for the next event
 NOTIFICATIONS = ('org.freedesktop.Notifications', '/org/freedesktop/Notifications', 'org.freedesktop.Notifications')
 
-# The hub's dark theme (frontend/src/styles.css): charcoal surface, hairline border, mono font, pastel pills.
+# The look of the system, not of the hub's pages (the user, 2026-12-29): the panel's grey, the windows' corner
+# radius, the system font (Inter), neutral greys. The state colours and the pills are the hub's dark tokens, the
+# same the desktop icons are drawn with: when one of those changes in frontend/src/styles.css, change it here too.
 CSS = b"""
-* { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
+* { font-family: "Inter", "PibotoLt", sans-serif; }
 .card {
-    background-color: rgba(31, 30, 28, 0.95);
-    border: 1px solid #3d3b36;
-    border-radius: 10px;
-    padding: 12px 14px;
-    color: #e6e4df;
-    font-size: 9pt;
+    background-color: rgba(61, 62, 63, 0.97);
+    border: 1px solid #5a5b5d;
+    border-radius: 5px;
+    padding: 13px 14px;
+    color: #e4e4e7;
+    font-size: 9.5pt;
 }
-.title { font-weight: 600; font-size: 10.5pt; }
-.dim { color: #8e8c85; }
-.small { font-size: 8pt; }
-.text2 { color: #b4b1aa; }
+.title { font-weight: 600; font-size: 11pt; }
+.dim { color: #a2a2a8; }
+.small { font-size: 8.5pt; }
+.text2 { color: #c8c8cf; }
 .strong { font-weight: 600; }
-.link { color: #93a3f2; font-weight: 600; }
-.eyebrow { color: #8e8c85; font-size: 7pt; letter-spacing: 1.5px; margin-top: 6px; }
+.link { color: #a9b6f5; font-weight: 600; }
+.eyebrow { color: #a2a2a8; font-size: 7pt; letter-spacing: 1.5px; margin-top: 8px; }
 .green { color: #6cc784; }
 .amber { color: #e5a35f; }
 .red { color: #ef8a80; }
-.gray { color: #8e8c85; }
-.blue { color: #93a3f2; }
-.pill { border-radius: 999px; padding: 0 8px; font-size: 8pt; background-color: #2a2925; color: #a39f96; }
+.gray { color: #a2a2a8; }
+.blue { color: #a9b6f5; }
+.pill { border-radius: 999px; padding: 0 8px; font-size: 8.5pt; background-color: #4b4c4e; color: #c8c8cf; }
 .pill.green { background-color: #1b2f22; color: #6cc784; }
 .pill.amber { background-color: #352617; color: #e5a35f; }
 .pill.red { background-color: #3a1f1c; color: #ef8a80; }
 .pill.blue { background-color: #1f2440; color: #93a3f2; }
-.qr { background-color: #ffffff; border-radius: 6px; padding: 5px; }
-separator { background-color: #2d2c28; min-height: 1px; margin: 6px 0 0 0; }
+.qr { background-color: #ffffff; border-radius: 5px; padding: 5px; }
+separator { background-color: #525355; min-height: 1px; margin: 6px 0 0 0; }
 button {
     padding: 1px 9px; min-height: 0; min-width: 0;
-    background-image: none; background-color: #262522;
-    border: 1px solid #3d3b36; border-radius: 6px; box-shadow: none; text-shadow: none;
-    color: #e6e4df; font-size: 8.5pt;
+    background-image: none; background-color: #4b4c4e;
+    border: 1px solid #636466; border-radius: 5px; box-shadow: none; text-shadow: none;
+    color: #e4e4e7; font-size: 9pt;
 }
-button:hover { background-color: #2e2d29; }
-button:disabled { color: #6f6e6a; }
-button.primary { background-color: #e6e4df; border-color: #e6e4df; color: #171716; font-weight: 600; }
-button.primary:hover { background-color: #cfccc5; }
+button:hover { background-color: #58595b; }
+button:disabled { color: #8a8a90; }
+button.primary { background-color: #e4e4e7; border-color: #e4e4e7; color: #1d1d1f; font-weight: 600; }
+button.primary:hover { background-color: #cfcfd4; }
 button.row { background-color: transparent; border-color: transparent; padding: 1px 0; }
-button.row:hover { background-color: #262522; }
+button.row:hover { background-color: #4b4c4e; }
 switch {
     min-width: 34px; min-height: 18px; border-radius: 999px;
-    background-image: none; background-color: #2e2d29; border: 1px solid #6f6e6a; box-shadow: none;
+    background-image: none; background-color: #4b4c4e; border: 1px solid #7c7d80; box-shadow: none;
 }
 switch:checked { background-color: #6cc784; border-color: #6cc784; }
 switch slider {
     min-width: 14px; min-height: 14px; margin: 1px; border-radius: 999px;
-    background-image: none; background-color: #8e8c85; border: none; box-shadow: none;
+    background-image: none; background-color: #b4b4ba; border: none; box-shadow: none;
 }
-switch:checked slider { background-color: #1f1e1c; }
+switch:checked slider { background-color: #1d1d1f; }
 switch image { color: transparent; }
 """
 
@@ -102,6 +107,26 @@ STATE = {
     'stopping': ('Stopping', 'blue'), 'partial': ('Partial', 'amber'), 'failed': ('Failed', 'red'),
 }
 TONES = ('green', 'amber', 'red', 'blue', 'gray')
+
+# The section icons the desktop shows, next to the services' names. Small enough not to make a row taller.
+ICON_DIR = '/usr/share/uconsole-hub/icons'
+ICON_SIZE = 16
+SERVICE_ICONS = {'meshtastic': 'mesh', 'noaa': 'noaa', 'adsb': 'adsb', 'sdr': 'sdr', 'sensors': 'sensors',
+                 'sondes': 'sondes', 'ollama': 'ai'}
+_icons: dict[str, GdkPixbuf.Pixbuf | None] = {}
+
+
+def icon(name: str) -> Gtk.Image:
+    """A section's icon; an empty place of the same size when the file is missing, so the names stay in a column."""
+    if name not in _icons:
+        try:
+            _icons[name] = GdkPixbuf.Pixbuf.new_from_file_at_size(f'{ICON_DIR}/{name}.svg', ICON_SIZE, ICON_SIZE)
+        except GLib.Error:
+            _icons[name] = None
+    image = Gtk.Image.new_from_pixbuf(_icons[name]) if _icons[name] else Gtk.Image()
+    image.set_size_request(ICON_SIZE, ICON_SIZE)
+    image.set_valign(Gtk.Align.CENTER)
+    return image
 
 
 def api(path: str, method: str = 'GET', body: dict | None = None):
@@ -115,6 +140,55 @@ def api(path: str, method: str = 'GET', body: dict | None = None):
 def spawn(command: list[str]) -> subprocess.Popen:
     """Start a program and forget it: a thread waits for its end, so it does not stay as a zombie."""
     child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=child.wait, daemon=True).start()
+    return child
+
+
+def _retry(seconds: int) -> str:
+    # swayidle says each thing once per idle period, and the hub may be restarting just then
+    return f'--retry 20 --retry-delay 1 --retry-all-errors --retry-max-time {seconds}'
+
+
+def _idle_command(what: str) -> str:
+    # above all "resume" must not be lost, or no key wakes the screen
+    return (f"curl -s -m 5 {_retry(40 if what == 'resume' else 15)} -o /dev/null -H 'Content-Type: application/json' "
+            f"-d '{{\"idle\":\"{what}\"}}' {HUB}/api/display")
+
+
+def _die_with_parent() -> None:
+    # PR_SET_PDEATHSIG = 1: the child gets SIGTERM when the widget ends, however it ends
+    _LIBC.prctl(1, signal.SIGTERM)
+
+
+# The lock screen when idle: swaylock's ring (the user, 2026-12-29, after seeing both: the ring here, the login
+# window at the boot), in the system's greys, always shown so a dark screen says it waits for the password.
+# Ctrl+Alt+L is the system's own key and shows Raspberry Pi's other look of the same program (`swaylock -p`).
+# One at a time. It asks for the desktop user's password (PAM), not the hub's.
+LOCK_COMMAND = ('pgrep -x swaylock >/dev/null || swaylock -f -c 1d1d1f --font Inter --indicator-idle-visible --indicator-radius 60 '
+                '--ring-color 5a5b5d --inside-color 26262a --line-color 00000000 --separator-color 00000000 --text-color e4e4e7 '
+                '--key-hl-color 93a3f2 --bs-hl-color e5a35f --ring-clear-color e5a35f --inside-clear-color 26262a --text-clear-color e4e4e7 '
+                '--ring-ver-color 93a3f2 --inside-ver-color 26262a --text-ver-color e4e4e7 '
+                '--ring-wrong-color ef8a80 --inside-wrong-color 26262a --text-wrong-color ef8a80')
+
+
+def _lock_if_due() -> str:
+    # the hub says no while something on the screen is watched (hub/display.py, lock_due)
+    asked = (f"curl -s -m 5 {_retry(15)} -H 'Content-Type: application/json' -d '{{\"idle\":\"lock\"}}' {HUB}/api/display")
+    return f"case \"$({asked})\" in *'\"lockNow\":true'*) {LOCK_COMMAND} ;; esac"
+
+
+def start_idle_timer(minutes: int, lock_minutes: int) -> subprocess.Popen:
+    """swayidle of this session: after `minutes` without a key or the trackball it tells the hub, which turns the
+    screen off, and tells it again at the next input. The hub decides what that means (hub/display.py).
+    After `lock_minutes` it locks the screen, if the hub agrees. 0 = without that timer."""
+    timers = []
+    if minutes > 0:
+        timers += ['timeout', str(minutes * 60), _idle_command('off'), 'resume', _idle_command('resume')]
+    if lock_minutes > 0:
+        timers += ['timeout', str(lock_minutes * 60), _lock_if_due()]
+    child = subprocess.Popen(['swayidle', '-w', *timers],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             preexec_fn=_die_with_parent)
     threading.Thread(target=child.wait, daemon=True).start()
     return child
 
@@ -211,6 +285,9 @@ class Widget(Gtk.Window):
         self.hotspot_state_data: dict | None = None
         self.offline = False
         self.hotspot_on = False
+        # the screen's idle timer: ((minutes to off, minutes to lock) it was started with, swayidle)
+        self.idle_minutes = (0, 0)
+        self.idle_timer: subprocess.Popen | None = None
 
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, 'uconsole-widget')
@@ -584,7 +661,11 @@ class Widget(Gtk.Window):
                          tip=f'SDR dongle is used by {blocked}' if blocked else f"{action.capitalize()} {service['name']}")
         control.set_sensitive(not busy and not blocked)
         control.set_size_request(52, -1)
-        return row(label(service['name']), pill, end=control)
+        line = row(label(service['name']), pill, end=control)
+        mark = icon(SERVICE_ICONS.get(service['id'], ''))
+        line.pack_start(mark, False, False, 0)
+        line.reorder_child(mark, 0)
+        return line
 
     def render_power(self, power):
         battery = (power or {}).get('battery')
@@ -608,6 +689,23 @@ class Widget(Gtk.Window):
         if saver and 'saver' not in self.busy:
             self.saver_switch.show_state(bool(saver['on']))
             self.saver_switch.set_sensitive(True)
+        if saver:
+            self.set_idle_timer((int(saver.get('screenOffAfter') or 0), int(saver.get('lockAfter') or 0)))
+
+    def set_idle_timer(self, minutes: tuple[int, int]):
+        """Keeps swayidle in step with the times set on the Power page; both 0 = no timer, no process."""
+        gone = self.idle_timer is not None and self.idle_timer.poll() is not None
+        if minutes == self.idle_minutes and not gone:
+            return
+        if self.idle_timer is not None and not gone:
+            self.idle_timer.terminate()
+        self.idle_timer, self.idle_minutes = None, minutes
+        if any(minutes):
+            try:
+                self.idle_timer = start_idle_timer(*minutes)
+            except OSError as e:
+                # no swayidle: asked again at the next change, not every 10 s
+                print(f'idle timer: {e}', flush=True)
 
     def render_hotspot(self, state):
         if not state or not state.get('available'):

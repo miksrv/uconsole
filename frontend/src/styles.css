@@ -3934,6 +3934,40 @@ table.packet-log thead th {
     opacity: 0.8;
     border-left-color: currentColor;
 }
+/* The quote is a button (a div with the role: WebKit centres the content of a real one): it shows the
+   message it is of (`toQuoted` in pages/mesh/Chats.tsx). */
+.bubble-quote[role='button'] {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    cursor: pointer;
+    transition: border-color 0.15s;
+}
+.bubble-quote[role='button']:hover {
+    border-left-color: var(--ink);
+}
+.bubble.out .bubble-quote[role='button']:hover {
+    border-left-color: currentColor;
+    opacity: 1;
+}
+/* The message a quote led to: a ring around it that fades (FLASH_TIME in Chats.tsx is its length). */
+.bubble.flash {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+    animation: quote-flash 1.6s ease-out forwards;
+}
+@keyframes quote-flash {
+    0%,
+    55% {
+        outline-color: var(--ink);
+    }
+    100% {
+        outline-color: transparent;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .bubble.flash {
+        animation: none;
+    }
+}
 .reactions {
     grid-column: 1 / -1;
     display: flex;
@@ -3965,6 +3999,36 @@ table.packet-log thead th {
 .reaction:disabled {
     opacity: 1;
     cursor: default;
+}
+/* pages/mesh/Mentions.tsx: the nodes to name after an "@", over the message line */
+.composer {
+    position: relative;
+}
+.mention-pop {
+    position: absolute;
+    left: 16px;
+    bottom: calc(100% - 6px);
+    z-index: 20;
+    width: min(340px, calc(100% - 32px));
+    max-height: min(204px, 35vh);
+    padding: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+}
+.mention-option {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.mention-option.active {
+    background: var(--surface-2);
 }
 .reply-bar {
     display: flex;
