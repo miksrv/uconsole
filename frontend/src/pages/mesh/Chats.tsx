@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { EmojiPicker } from '../../components/EmojiPicker'
 import { Icon } from '../../components/Icon'
@@ -11,6 +11,7 @@ import { useHub } from '../../lib/hub'
 import { usePoll } from '../../lib/usePoll'
 import { CHANNEL_LINK, type LinkedChannel, parseChannelLink } from './channelLink'
 import { DeliveryPopover } from './Delivery'
+import { matchSenders, mentionAt, MentionList, mentionOptionId, mentionText, type Sender } from './Mentions'
 import { PRECISIONS, precisionText } from './PrecisionHelp'
 import { openChat } from './openChat'
 import { useMedia } from '../../lib/useMedia'
@@ -19,6 +20,11 @@ import { failText, hopsText } from './util'
 const TEXT_MAX_BYTES = 200
 /** messages a page: the first load and each older page while scrolling up */
 const PAGE = 50
+/** A click on a quote loads earlier messages up to the quoted one: this many a request, and no more than this many in all. */
+const JUMP_PAGE = 500
+const JUMP_MAX = 2000
+/** how long the message a quote led to stays marked, seconds (the `quote-flash` animation in styles.css) */
+const FLASH_TIME = 1.6
 const encoder = new TextEncoder()
 
 interface Delivery {
@@ -408,12 +414,16 @@ const Bubble = React.memo<{
     canAnswer: boolean
     /** The wait for a confirmation is over. Not read here: its change draws the bubble again, with the new status. */
     late: boolean
+    /** a click on a quote led here: marked for a moment */
+    flash: boolean
     onReply: (message: MeshMessage) => void
+    /** show the message a quote is of (by its id) */
+    onQuote: (id: number) => void
     onReact: (id: number, emoji: string) => void
     /** send a failed message or reaction (by its id) once more */
     onResend: (id: number) => void
     onNode: (id: string) => void
-}>(({ message: m, canAnswer, onReply, onReact, onResend, onNode }) => {
+}>(({ message: m, canAnswer, flash, onReply, onQuote, onReact, onResend, onNode }) => {
     const status = statusLabel(m)
     const [details, setDetails] = useState(false)
     const statusButton = useRef<HTMLButtonElement>(null)
@@ -447,7 +457,7 @@ const Bubble = React.memo<{
             className={`bubble-row ${m.direction}`}
             data-id={m.id}
         >
-            <div className={`bubble ${m.direction}${status?.className === 'error' ? ' failed' : ''}${m.mention ? ' mention' : ''}`}>
+            <div className={`bubble ${m.direction}${status?.className === 'error' ? ' failed' : ''}${m.mention ? ' mention' : ''}${flash ? ' flash' : ''}`}>
                 {m.direction === 'in' && (
                     <span className='bubble-head'>
                         <button
@@ -474,7 +484,21 @@ const Bubble = React.memo<{
                     </span>
                 )}
                 {m.reply && (
-                    <div className='bubble-quote'>
+                    // not a <button>: WebKit centres what is in one, and the text left its line on the left
+                    <div
+                        className='bubble-quote'
+                        role='button'
+                        tabIndex={0}
+                        title='Show this message'
+                        aria-label={`Show the message this one answers: ${m.reply.from}, ${m.reply.text}`}
+                        onClick={() => m.reply && onQuote(m.reply.id)}
+                        onKeyDown={(e) => {
+                            if (m.reply && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault()
+                                onQuote(m.reply.id)
+                            }
+                        }}
+                    >
                         <strong>{m.reply.from}</strong>
                         <span className='ellipsis'>{m.reply.text}</span>
                     </div>
@@ -598,11 +622,13 @@ const Composer = React.memo<{
     id: string
     title: string
     replyTo?: MeshMessage
+    /** a channel: "@" offers the nodes that wrote in it */
+    mentions: boolean
     inputRef: React.RefObject<HTMLInputElement | null>
     onCancelReply: () => void
     /** The hub took the message. `replaces`: the unconfirmed message with the same text it was sent in place of. */
     onSent: (replaces?: number) => Promise<void>
-}>(({ id, title, replyTo, inputRef, onCancelReply, onSent }) => {
+}>(({ id, title, replyTo, mentions, inputRef, onCancelReply, onSent }) => {
     const [text, setText] = useState(drafts.get(id) ?? '')
     useEffect(() => void drafts.set(id, text), [id, text])
     /** the Emoji button while its picker is open */
@@ -610,12 +636,102 @@ const Composer = React.memo<{
     const [sending, setSending] = useState(false)
     const [error, setError] = useState<string>()
     const bytes = encoder.encode(text).length
+    // "@" and what follows it at the caret: the list of nodes to name (pages/mesh/Mentions.tsx)
+    const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
+    const asked = useRef(0)
+    const answered = useRef(0)
+    /** undefined until the first answer */
+    const [senders, setSenders] = useState<Sender[]>()
+    /** the row the arrows or the mouse chose, by its node: a new answer may change the order */
+    const [chosen, setChosen] = useState<string>()
+    /** the "@" whose list Escape closed: it stays closed for that one */
+    const dismissed = useRef<number | null>(null)
+    const offered = useMemo(() => (mention ? matchSenders(senders ?? [], mention.query) : []), [mention, senders])
+    const active = Math.max(
+        0,
+        offered.findIndex((s) => s.id === chosen)
+    )
+    const mentionOpen = mention !== null
+    const listId = `mentions-${useId()}`
+
+    // asked with the chat, so the list is there at the first "@", and each time it opens: who wrote last changes
+    useEffect(() => {
+        if (!mentions) {
+            return
+        }
+        const nr = ++asked.current
+        void api.mesh
+            .senders(id)
+            .then((list) => {
+                // an answer that came after a newer one is old news; one still awaited is not thrown away
+                if (nr > answered.current) {
+                    answered.current = nr
+                    setSenders(list)
+                }
+            })
+            // no answer: the line works without the list
+            .catch(() => setSenders((was) => was ?? []))
+    }, [mentions, mentionOpen, id])
+
+    useEffect(() => setChosen(undefined), [mention?.query, mention?.start])
+
+    const lookForMention = (value: string, caret: number | null) => {
+        let next = mentions && caret !== null ? mentionAt(value, caret) : null
+        if (next && next.start === dismissed.current) {
+            next = null
+        } else {
+            dismissed.current = null
+        }
+        setMention((was) => (was?.start === next?.start && was?.query === next?.query ? was : next))
+    }
+
+    const pickMention = (sender: Sender) => {
+        const input = inputRef.current
+        if (!mention) {
+            return
+        }
+        const end = mention.start + 1 + mention.query.length
+        const word = mentionText(sender) + (text[end] === ' ' ? '' : ' ')
+        const caret = mention.start + word.length + (text[end] === ' ' ? 1 : 0)
+        setText(text.slice(0, mention.start) + word + text.slice(end))
+        setMention(null)
+        requestAnimationFrame(() => {
+            input?.focus()
+            input?.setSelectionRange(caret, caret)
+        })
+    }
+
+    const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        // a composed character (IME) ends with Enter too; Shift+Tab goes back as everywhere
+        if (!mention || event.nativeEvent.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+            return
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault()
+            dismissed.current = mention.start
+            setMention(null)
+        } else if (offered.length === 0) {
+            // the names are still on their way: a half-typed one must not go on the air
+            if (event.key === 'Enter' && !senders) {
+                event.preventDefault()
+            }
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            setChosen(offered[(active + (event.key === 'ArrowDown' ? 1 : offered.length - 1)) % offered.length].id)
+        } else if (event.key === 'Enter' || event.key === 'Tab') {
+            // Enter names the node, it does not send the message
+            event.preventDefault()
+            pickMention(offered[active])
+        }
+    }
 
     const send = async (event: React.FormEvent) => {
         event.preventDefault()
         if (!text.trim() || bytes > TEXT_MAX_BYTES) {
             return
         }
+        setMention(null)
+        dismissed.current = null
         setSending(true)
         setError(undefined)
         try {
@@ -645,6 +761,15 @@ const Composer = React.memo<{
             className='composer'
             onSubmit={send}
         >
+            {mention && offered.length > 0 && (
+                <MentionList
+                    id={listId}
+                    senders={offered}
+                    active={active}
+                    onActive={(index) => setChosen(offered[index].id)}
+                    onPick={pickMention}
+                />
+            )}
             <ErrorLine error={error} />
             {replyTo && (
                 <div className='reply-bar'>
@@ -692,7 +817,19 @@ const Composer = React.memo<{
                     aria-label='Message'
                     aria-invalid={bytes > TEXT_MAX_BYTES}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    role={mentions ? 'combobox' : undefined}
+                    aria-autocomplete={mentions ? 'list' : undefined}
+                    aria-expanded={mentions ? Boolean(mention && offered.length) : undefined}
+                    aria-controls={mention && offered.length ? listId : undefined}
+                    aria-activedescendant={mention && offered.length ? mentionOptionId(listId, active) : undefined}
+                    onChange={(e) => {
+                        setText(e.target.value)
+                        lookForMention(e.target.value, e.target.selectionStart)
+                    }}
+                    // the caret moved by a click or an arrow
+                    onSelect={(e) => lookForMention(e.currentTarget.value, e.currentTarget.selectionStart)}
+                    onKeyDown={onKeyDown}
+                    onBlur={() => setMention(null)}
                 />
                 <span
                     className={`counter ${bytes > TEXT_MAX_BYTES ? 'error' : 'dim'}`}
@@ -751,6 +888,21 @@ const Thread: React.FC<{
     const initialScroll = useRef(true)
     const [muted, setMuted] = useState(conversation.muted)
     const [replyTo, setReplyTo] = useState<MeshMessage>()
+    // the message a click on a quote led to, marked for a moment
+    const [flash, setFlash] = useState<number | null>(null)
+    /** the quoted message to show once the earlier messages loaded for it are drawn */
+    const jump = useRef<number | null>(null)
+    const flashRef = useRef<number | null>(null)
+    /** the quoted message asked for while an older page was loading: looked for once that page is here */
+    const wanted = useRef<number | null>(null)
+    /** the chat is still open */
+    const live = useRef(true)
+    useEffect(() => {
+        live.current = true
+        return () => {
+            live.current = false
+        }
+    }, [])
     const [dialog, setDialog] = useState<'share' | 'edit'>()
     const listRef = useRef<HTMLDivElement>(null)
     const inputRef = useRef<HTMLInputElement>(null)
@@ -857,6 +1009,114 @@ const Thread: React.FC<{
         setOlder(page.length < PAGE ? 'done' : 'more')
     }
 
+    // A click on a quote shows the quoted message in the middle of the view and marks it for a moment.
+    // False when the chat does not hold it (yet).
+    const showMessage = useCallback((messageId: number, smooth: boolean) => {
+        const el = listRef.current
+        const bubble = el?.querySelector<HTMLElement>(`[data-id="${messageId}"] > .bubble`)
+        if (!el || !bubble) {
+            return false
+        }
+        const box = bubble.getBoundingClientRect()
+        const view = el.getBoundingClientRect()
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        el.scrollTo({ top: el.scrollTop + box.top - view.top - Math.max(12, (el.clientHeight - box.height) / 2), behavior: smooth && !still ? 'smooth' : 'auto' })
+        flashRef.current = messageId
+        setFlash(messageId)
+        return true
+    }, [])
+
+    useEffect(() => {
+        if (flash === null) {
+            return
+        }
+        const timer = window.setTimeout(() => {
+            flashRef.current = null
+            setFlash(null)
+        }, FLASH_TIME * 1000)
+        return () => window.clearTimeout(timer)
+    }, [flash])
+
+    // The quoted message may be earlier than what is loaded: then the pages up to it are loaded first.
+    const firstId = useRef(0)
+    firstId.current = list[0]?.id ?? 0
+    const olderRef = useRef(older)
+    olderRef.current = older
+    const toQuoted = useCallback(
+        async (messageId: number) => {
+            wanted.current = null
+            if (showMessage(messageId, true)) {
+                return
+            }
+            if (loadingOlder.current) {
+                wanted.current = messageId
+                return
+            }
+            const gone = () => toast('That message is no longer in this chat.')
+            if (olderRef.current === 'done' || !firstId.current || messageId > firstId.current) {
+                // everything is loaded, or it would be among the loaded ones: it was deleted or sent again
+                gone()
+                return
+            }
+            loadingOlder.current = true
+            setOlder('loading')
+            const got: MeshMessage[] = []
+            let before = firstId.current
+            let end = false
+            let failed = false
+            while (!end && before > messageId && got.length < JUMP_MAX) {
+                const page = await api.mesh.messages(id, before, JUMP_PAGE).catch(() => null)
+                if (!live.current) {
+                    return
+                }
+                if (!page) {
+                    failed = true
+                    break
+                }
+                got.unshift(...page)
+                end = page.length < JUMP_PAGE
+                before = page[0]?.id ?? before
+            }
+            loadingOlder.current = false
+            const found = got.some((m) => m.id === messageId)
+            if (failed) {
+                toast('The earlier messages did not load.', 'error')
+            } else if (!found) {
+                if (end || before <= messageId) {
+                    gone()
+                } else {
+                    toast('That message is too far back: scroll up to it.')
+                }
+            }
+            // what was loaded stays, as pages loaded by scrolling do: the view keeps its place, or goes to the message
+            const el = listRef.current
+            anchor.current = el ? { height: el.scrollHeight, top: el.scrollTop } : null
+            jump.current = found ? messageId : null
+            setStore((previous) => {
+                const next = new Map(previous)
+                for (const m of got) {
+                    if (!next.has(m.id)) {
+                        next.set(m.id, m)
+                    }
+                }
+                return next
+            })
+            setOlder(end ? 'done' : 'more')
+        },
+        [id, showMessage, toast]
+    )
+
+    useEffect(() => {
+        if (older !== 'loading' && wanted.current !== null) {
+            void toQuoted(wanted.current)
+        }
+    }, [older, toQuoted])
+
+    // the user scrolls by hand: the view is no longer held at the quoted message
+    const letGo = () => {
+        flashRef.current = null
+    }
+
     const onScroll = () => {
         const el = listRef.current
         if (!el) {
@@ -882,6 +1142,12 @@ const Thread: React.FC<{
         if (anchor.current) {
             el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height)
             anchor.current = null
+            // also when a page loaded by scrolling came while the view was on its way to a quoted message
+            const quoted = jump.current ?? flashRef.current
+            if (quoted !== null) {
+                showMessage(quoted, false)
+                jump.current = null
+            }
         } else if (initialScroll.current) {
             initialScroll.current = false
             const line = el.querySelector<HTMLElement>('.unread-line')
@@ -1150,6 +1416,9 @@ const Thread: React.FC<{
                     className='thread-body'
                     ref={listRef}
                     onScroll={onScroll}
+                    onWheel={letGo}
+                    onTouchStart={letGo}
+                    onPointerDown={letGo}
                 >
                     {list.length === 0 && <Empty>{ready ? 'No messages yet.' : poll.error ? poll.error.message : 'Loading…'}</Empty>}
                     {older === 'loading' && <div className='thread-more dim small'>Loading earlier messages…</div>}
@@ -1168,7 +1437,9 @@ const Thread: React.FC<{
                                 message={m}
                                 canAnswer={writable}
                                 late={m.direction === 'out' && Date.now() / 1000 - m.time >= ACK_WAIT}
+                                flash={m.id === flash}
                                 onReply={reply}
+                                onQuote={toQuoted}
                                 onReact={react}
                                 onResend={resend}
                                 onNode={onNode}
@@ -1200,6 +1471,7 @@ const Thread: React.FC<{
                     id={id}
                     title={conversation.title}
                     replyTo={replyTo}
+                    mentions={conversation.kind === 'channel'}
                     inputRef={inputRef}
                     onCancelReply={cancelReply}
                     onSent={sent}

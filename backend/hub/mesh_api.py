@@ -120,6 +120,12 @@ def mesh_messages(conversation: str, before: int | None = None, limit: int = 100
         return meshdb.messages(db, conversation, before, min(limit, 500))
 
 
+@router.get('/api/mesh/senders', dependencies=[Depends(auth.require_auth)])
+def mesh_senders(conversation: str):
+    with _mesh_db() as db:
+        return meshdb.senders(db, conversation)
+
+
 @router.post('/api/mesh/read', dependencies=[Depends(auth.require_auth)])
 def mesh_read(conversation: str, upTo: int | None = None):
     """Mark a chat read, or only up to the message `upTo`: the last one the page has shown."""

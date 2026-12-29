@@ -624,10 +624,10 @@ export const answer = (path, query, { dongle, route: withRoute }) => {
         '/api/llm/models': () => [{ name: 'gemma3:1b', size: 815e6 }],
         '/api/power': () => ({
             battery: { percent: 78, chipPercent: 81, status: 'Discharging', acOnline: false, voltage: 3.89, current: -1.32, watts: -5.1, wattsAverage: -5.2, energyWh: 19.3, capacityWh: 24.8, hoursLeft: 3.6, hoursToFull: null, warning: false, warnPercent: 15, shutdownPercent: 5, warnVolts: 3.55, shutdownVolts: 3.42, shuttingDown: false },
-            saver: { on: false, governor: 'ondemand', bluetooth: true, screen: true }
+            saver: { on: false, governor: 'ondemand', bluetooth: true, screen: true, screenOffAfter: 5, lockAfter: 0 }
         }),
         '/api/hotspot': () => ({ available: true, on: false, ssid: 'uconsole', password: 'demo-password', address: null, clients: 0 }),
-        '/api/display': () => ({ on: true, brightness: 5, max: 9 }),
+        '/api/display': () => ({ on: true, brightness: 5, max: 9, idleMinutes: 5, lockMinutes: 0 }),
         '/api/audio': () => ({ volume: 0.7, muted: false }),
         '/api/location': () => ({ saved: station, gps, consumers: ['ADS-B (readsb)'] }),
         '/api/bluetooth/mine': () => ({ devices: [], suggested: [], lastTrack: null, rule: { meters: 500, scans: 5, share: 0.8, tracks: 2 } }),
@@ -662,6 +662,7 @@ export const answer = (path, query, { dongle, route: withRoute }) => {
         '/api/sondes/samples': () => [],
         '/api/mesh/status': () => ({ daemon: true, connected: true, me, channels, unread: 2, unreadAll: 2, last: messages['ch:1'][6], attention: null, requests: [] }),
         '/api/mesh/conversations': () => conversations,
+        '/api/mesh/senders': () => [],
         '/api/mesh/messages': () => messages[query.get('conversation')] ?? [],
         '/api/mesh/nodes': () => ({ nodes, me: mePosition }),
         '/api/mesh/nodes-page': () => ({ nodes, total: nodes.length, all: nodes.length, me: mePosition }),

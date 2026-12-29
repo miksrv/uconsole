@@ -468,6 +468,18 @@ def message_dict(row: sqlite3.Row, names: dict) -> dict:
     }
 
 
+def senders(db: sqlite3.Connection, conversation: str, limit: int = 200) -> list[dict]:
+    """The nodes that wrote in a chat (a reaction counts), the one that wrote last first: whom the message
+    line offers after an "@"."""
+    names = node_names(db)
+    result = []
+    for r in db.execute("SELECT from_id, MAX(id), MAX(rx_time) AS last FROM messages WHERE conversation = ? AND direction = 'in' "
+                        "AND from_id IS NOT NULL GROUP BY from_id ORDER BY MAX(id) DESC LIMIT ?", (conversation, limit)):
+        name = names.get(r['from_id'], {})
+        result.append({'id': r['from_id'], 'name': name.get('long') or r['from_id'], 'short': name.get('short'), 'time': r['last']})
+    return result
+
+
 def conversations(db: sqlite3.Connection) -> list[dict]:
     names = node_names(db)
     rows = db.execute("SELECT conversation, MAX(id) AS last_id FROM messages WHERE emoji = 0 GROUP BY conversation").fetchall()
