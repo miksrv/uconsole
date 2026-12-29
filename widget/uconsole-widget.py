@@ -144,10 +144,14 @@ def spawn(command: list[str]) -> subprocess.Popen:
     return child
 
 
+def _retry(seconds: int) -> str:
+    # swayidle says each thing once per idle period, and the hub may be restarting just then
+    return f'--retry 20 --retry-delay 1 --retry-all-errors --retry-max-time {seconds}'
+
+
 def _idle_command(what: str) -> str:
-    # swayidle says "resume" once: said while the hub restarts, it must not be lost, or no key wakes the screen
-    retry = '--retry 20 --retry-delay 1 --retry-all-errors --retry-max-time 40 ' if what == 'resume' else ''
-    return (f"curl -s -m 5 {retry}-o /dev/null -H 'Content-Type: application/json' "
+    # above all "resume" must not be lost, or no key wakes the screen
+    return (f"curl -s -m 5 {_retry(40 if what == 'resume' else 15)} -o /dev/null -H 'Content-Type: application/json' "
             f"-d '{{\"idle\":\"{what}\"}}' {HUB}/api/display")
 
 
@@ -169,7 +173,7 @@ LOCK_COMMAND = ('pgrep -x swaylock >/dev/null || swaylock -f -c 1d1d1f --font In
 
 def _lock_if_due() -> str:
     # the hub says no while something on the screen is watched (hub/display.py, lock_due)
-    asked = (f"curl -s -m 5 -H 'Content-Type: application/json' -d '{{\"idle\":\"lock\"}}' {HUB}/api/display")
+    asked = (f"curl -s -m 5 {_retry(15)} -H 'Content-Type: application/json' -d '{{\"idle\":\"lock\"}}' {HUB}/api/display")
     return f"case \"$({asked})\" in *'\"lockNow\":true'*) {LOCK_COMMAND} ;; esac"
 
 

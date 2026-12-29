@@ -13,6 +13,7 @@
 
 - A deploy no longer moves the icons on the desktop
 - The power saver brings back a screen that had gone off by itself
+- The brightness keys work on the locked screen too
 
 ## 1.1.0
 

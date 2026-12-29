@@ -25,16 +25,18 @@ export const mentionAt = (text: string, caret: number): { start: number; query: 
 /** What goes into the message for a node. */
 export const mentionText = (node: MeshNodeRef) => `@${node.short?.trim() || node.name}`
 
+const startsWith = (node: MeshNodeRef, q: string) => [node.short ?? '', node.name].some((n) => n.toLowerCase().startsWith(q))
+
+/** Enter names this node without it being chosen: a name that only holds the word may not be what was meant. */
+export const isObvious = (node: MeshNodeRef, query: string) => startsWith(node, query.toLowerCase())
+
 /** The nodes a query leaves: a name that starts with it first, then one that holds it; the order of the list otherwise. */
 export const matchSenders = (senders: Sender[], query: string): Sender[] => {
     const q = query.toLowerCase()
     if (!q) {
         return senders.slice(0, SHOWN)
     }
-    const rank = (s: Sender) => {
-        const names = [s.short ?? '', s.name].map((n) => n.toLowerCase())
-        return names.some((n) => n.startsWith(q)) ? 0 : names.some((n) => n.includes(q)) ? 1 : 2
-    }
+    const rank = (s: Sender) => (startsWith(s, q) ? 0 : [s.short ?? '', s.name].some((n) => n.toLowerCase().includes(q)) ? 1 : 2)
     return senders
         .map((s) => ({ s, r: rank(s) }))
         .filter((x) => x.r < 2)
@@ -45,7 +47,7 @@ export const matchSenders = (senders: Sender[], query: string): Sender[] => {
 
 export const mentionOptionId = (listId: string, index: number) => `${listId}-${index}`
 
-/** The list over the message line. The keys stay with the line: it tells which row is `active`. */
+/** The list over the message line. The keys stay with the line: it tells which row is `active` (-1: none). */
 export const MentionList: React.FC<{
     id: string
     senders: Sender[]

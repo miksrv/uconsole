@@ -317,6 +317,13 @@ if [ -d "$look/saved" ]; then
         fi
     fi
 fi
+# The brightness keys work behind the lock too: a screen turned off by hand or by the power saver is woken only by
+# them, and labwc drops its key bindings while the session is locked unless they say otherwise (0.8 and newer).
+rc="$DESKTOP_HOME/.config/labwc/rc.xml"
+if grep -qs '<keybind key="XF86_\?MonBrightness[A-Za-z]*">' "$rc"; then
+    runuser -u "$DESKTOP_USER" -- sed -i 's/<keybind key="\(XF86_\?MonBrightness[A-Za-z]*\)">/<keybind key="\1" allowWhenLocked="yes">/' "$rc"
+    pkill -HUP -u "$DESKTOP_USER" -x labwc || true
+fi
 for f in /usr/share/uconsole-hub/icons/*.svg; do
     if [ ! -f "$APP/widget/icons/$(basename "$f")" ]; then
         rm -f "$f"

@@ -11,7 +11,7 @@ import { useHub } from '../../lib/hub'
 import { usePoll } from '../../lib/usePoll'
 import { CHANNEL_LINK, type LinkedChannel, parseChannelLink } from './channelLink'
 import { DeliveryPopover } from './Delivery'
-import { matchSenders, mentionAt, MentionList, mentionOptionId, mentionText, type Sender } from './Mentions'
+import { isObvious, matchSenders, mentionAt, MentionList, mentionOptionId, mentionText, type Sender } from './Mentions'
 import { PRECISIONS, precisionText } from './PrecisionHelp'
 import { openChat } from './openChat'
 import { useMedia } from '../../lib/useMedia'
@@ -647,10 +647,9 @@ const Composer = React.memo<{
     /** the "@" whose list Escape closed: it stays closed for that one */
     const dismissed = useRef<number | null>(null)
     const offered = useMemo(() => (mention ? matchSenders(senders ?? [], mention.query) : []), [mention, senders])
-    const active = Math.max(
-        0,
-        offered.findIndex((s) => s.id === chosen)
-    )
+    // the chosen row, else the first when its name starts with what is typed; -1: none, Enter sends the message
+    const chosenAt = offered.findIndex((s) => s.id === chosen)
+    const active = chosenAt < 0 && mention && offered.length > 0 && isObvious(offered[0], mention.query) ? 0 : chosenAt
     const mentionOpen = mention !== null
     const listId = `mentions-${useId()}`
 
@@ -717,11 +716,12 @@ const Composer = React.memo<{
             }
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
-            setChosen(offered[(active + (event.key === 'ArrowDown' ? 1 : offered.length - 1)) % offered.length].id)
-        } else if (event.key === 'Enter' || event.key === 'Tab') {
+            const next = event.key === 'ArrowDown' ? active + 1 : active <= 0 ? offered.length - 1 : active - 1
+            setChosen(offered[next % offered.length].id)
+        } else if (event.key === 'Tab' || (event.key === 'Enter' && active >= 0)) {
             // Enter names the node, it does not send the message
             event.preventDefault()
-            pickMention(offered[active])
+            pickMention(offered[Math.max(active, 0)])
         }
     }
 
@@ -821,7 +821,7 @@ const Composer = React.memo<{
                     aria-autocomplete={mentions ? 'list' : undefined}
                     aria-expanded={mentions ? Boolean(mention && offered.length) : undefined}
                     aria-controls={mention && offered.length ? listId : undefined}
-                    aria-activedescendant={mention && offered.length ? mentionOptionId(listId, active) : undefined}
+                    aria-activedescendant={mention && active >= 0 ? mentionOptionId(listId, active) : undefined}
                     onChange={(e) => {
                         setText(e.target.value)
                         lookForMention(e.target.value, e.target.selectionStart)
