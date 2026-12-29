@@ -136,6 +136,12 @@ class PowerMonitor:
                 await self.sample()
             except Exception:
                 log.exception('power sample failed')
+            try:
+                # the screen's idle timer waits for the receiver page or a desktop program to end
+                if display.idle_waiting():
+                    await asyncio.to_thread(display.idle_check)
+            except Exception:
+                log.exception('screen idle check failed')
             await asyncio.sleep(SAMPLE_SECONDS)
 
     async def sample(self):
@@ -199,13 +205,17 @@ class PowerMonitor:
             'governor': governor,
             'bluetooth': await cache.cached('bluetooth', 30, bluetooth_powered),
             'screen': display.get()['on'],
+            # the widget starts the idle timer of the desktop session from this
+            'screenOffAfter': display.idle_minutes(),
+            'lockAfter': display.lock_minutes(),
         }
 
     async def set_saver(self, on: bool) -> dict:
         state = _load_state()
         if on and not state.get('saver'):
             # remember what to restore
-            state['restore'] = {'bluetooth': await bluetooth_powered(), 'screen': display.get()['on']}
+            # a screen the idle timer turned off counts as on: it comes back with the saver off
+            state['restore'] = {'bluetooth': await bluetooth_powered(), 'screen': display.get()['on'] or display.idle_dark()}
             await run(SYSTEMCTL, '--no-ask-password', 'start', POWERSAVE_UNIT)
             # on from here, whatever the next two steps do: a saver half on must still be one that can be turned off
             state['saver'] = True

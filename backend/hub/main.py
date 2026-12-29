@@ -8,12 +8,13 @@ import tarfile
 import time
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
@@ -47,6 +48,10 @@ async def lifespan(_app: FastAPI):
     # the journal first: "Started" (and how the last boot ended) comes before what the restore does
     await asyncio.to_thread(journal.hub_started)
     power.after_boot()
+    try:
+        await asyncio.to_thread(display.after_boot)
+    except (display.DisplayError, OSError, ValueError) as e:
+        logging.getLogger('hub').warning('screen after the boot: %s', e)
     watcher = journal.Watcher(_service_states)
     tasks = [asyncio.create_task(_kept(name, run)) for name, run in (
         ('power', power.monitor.run), ('gps', follower.run), ('metrics', metrics.run), ('journal', watcher.run),
@@ -133,6 +138,11 @@ class LocationBody(BaseModel):
 class DisplayBody(BaseModel):
     on: bool | None = None
     brightness: int | None = None
+    # from the desktop session's idle timer: 'off' after the set time without input, 'resume' at the next key
+    idle: Literal['off', 'resume', 'lock'] | None = None
+    idleMinutes: int | None = Field(default=None, ge=0, le=display.IDLE_MINUTES_MAX)
+    # the desktop asks for the password after this long without input (the widget does it)
+    lockMinutes: int | None = Field(default=None, ge=0, le=display.IDLE_MINUTES_MAX)
 
 
 class AudioBody(BaseModel):
@@ -422,8 +432,13 @@ async def sdr_ws(ws: WebSocket):
     if not auth.same_origin(ws) or not (auth.is_local(ws) or auth.has_session(ws)):
         await ws.close(code=4401, reason='Not logged in')
         return
+    # the receiver shown on the device's own screen is watched, not idle: the screen stays on (hub/display.py)
+    here = auth.is_local(ws)
     try:
         async with await _sdr_daemon() as daemon:
+            if here:
+                display.hold('sdr')
+
             async def down():
                 async for message in daemon:
                     if isinstance(message, str):
@@ -439,11 +454,15 @@ async def sdr_ws(ws: WebSocket):
                     if message.get('text'):
                         await daemon.send(message['text'][:200000])  # an import of bookmarks is long
 
-            tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
-            _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in pending:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                tasks = [asyncio.create_task(down()), asyncio.create_task(up())]
+                _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            finally:
+                if here:
+                    display.release('sdr')
     except (OSError, WebSocketException):
         await _sdr_off(ws)  # the receiver is off: the same page, to look at and set up
     try:
@@ -893,6 +912,14 @@ def get_display():
 @app.post('/api/display', dependencies=[Depends(auth.require_auth)])
 def set_display(body: DisplayBody):
     try:
+        if body.idle is not None:
+            if body.idle == 'lock':
+                return display.lock_due()
+            return display.idle_off() if body.idle == 'off' else display.idle_resume()
+        if body.idleMinutes is not None:
+            return display.set_idle_minutes(body.idleMinutes)
+        if body.lockMinutes is not None:
+            return display.set_lock_minutes(body.lockMinutes)
         if body.brightness is not None:
             return display.set_brightness(body.brightness)
         if body.on is not None:

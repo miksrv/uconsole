@@ -813,6 +813,10 @@ export interface DisplayState {
     on: boolean
     brightness: number
     max: number
+    /** minutes without a key or the trackball after which the screen goes off; 0 = never */
+    idleMinutes: number
+    /** minutes without input after which the desktop asks for the password; 0 = never */
+    lockMinutes: number
 }
 
 /** The speaker: the default PipeWire output of the desktop user, 0..1 */
@@ -959,7 +963,7 @@ export interface PowerState {
         shutdownVolts: number
         shuttingDown: boolean
     } | null
-    saver: { on: boolean; governor: string; bluetooth: boolean | null; screen: boolean }
+    saver: { on: boolean; governor: string; bluetooth: boolean | null; screen: boolean; screenOffAfter: number; lockAfter: number }
 }
 
 export interface HotspotState {
@@ -2305,7 +2309,7 @@ export const api = {
     },
     display: {
         get: () => request<DisplayState>('/api/display'),
-        set: (body: { on?: boolean; brightness?: number }) => request<DisplayState>('/api/display', { method: 'POST', body: JSON.stringify(body) })
+        set: (body: { on?: boolean; brightness?: number; idleMinutes?: number; lockMinutes?: number }) => request<DisplayState>('/api/display', { method: 'POST', body: JSON.stringify(body) })
     },
     audio: {
         get: () => request<AudioState>('/api/audio'),
@@ -2391,6 +2395,8 @@ export const api = {
         /** The newest `limit` messages, or the `limit` before the message `before`; oldest first. */
         messages: (conversation: string, before?: number, limit = 50) =>
             request<MeshMessage[]>(`/api/mesh/messages?${queryOf({ conversation, limit, before: before || undefined })}`),
+        /** The nodes that wrote in a chat, the one that wrote last first, `time`: its last message. */
+        senders: (conversation: string) => request<(MeshNodeRef & { time: number })[]>(`/api/mesh/senders?${queryOf({ conversation })}`),
         /** Mark a chat read up to the message `upTo` (all of it without one). */
         read: (conversation: string, upTo?: number) =>
             request<{ ok: boolean }>(`/api/mesh/read?${queryOf({ conversation, upTo: upTo || undefined })}`, {

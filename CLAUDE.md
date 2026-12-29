@@ -99,7 +99,7 @@ Data and UI:
 - Blocking work (SD card, parsing megabytes of JSON) goes to `asyncio.to_thread`: the event loop also carries the receiver's sound.
 - `services.restart_if_active` / `pause` / `resume` mark the action as the hub's own for the journal.
 - numpy is in the venv for the SDR receiver only, Pillow for the print service only; the hub process itself imports neither.
-- Self-tests: `python -m hub.modes`, `hub.gauge`, `hub.sdr_dsp`, `hub.same_selftest`, `hub.dongle`, `hub.heard`, `hub.areas`, `hub.btinfo`, `hub.companions`, `hub.sondesdb`, `hub.sondes_daemon --selftest`, `hub.sdr_sondes`, `hub.sdr_scope`, `hub.ctp500`, `hub.print_render`, `hub.print_map`, `hub.print_strips`, `hub.print_label`, `hub.labels`, `hub.teletype`.
+- Self-tests: `python -m hub.modes`, `hub.gauge`, `hub.display`, `hub.sdr_dsp`, `hub.same_selftest`, `hub.dongle`, `hub.heard`, `hub.areas`, `hub.btinfo`, `hub.companions`, `hub.sondesdb`, `hub.sondes_daemon --selftest`, `hub.sdr_sondes`, `hub.sdr_scope`, `hub.ctp500`, `hub.print_render`, `hub.print_map`, `hub.print_strips`, `hub.print_label`, `hub.labels`, `hub.teletype`.
 
 ## Frontend conventions (`frontend/src`)
 
