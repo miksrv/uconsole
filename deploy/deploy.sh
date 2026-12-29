@@ -61,6 +61,47 @@ for f in sdrpp.desktop SDRangel.desktop; do
         fi
     fi
 done
+# One style for the icons of other programs on the desktop: a copy of the program's launcher with an icon drawn
+# like the hub's sections (widget/icons). A copy, not a link: pcmanfm marks links with an arrow. Written in
+# place: a file put in its stead is a new icon for pcmanfm and loses the place the user gave it.
+restyle() {    # desktop file, the launcher it starts, icon
+    icon=~/Desktop/$1
+    svg=/usr/share/uconsole-hub/icons/$3.svg
+    [ -f "$icon" ] && [ -f "$2" ] && [ -f "$svg" ] || return 0
+    new=$(sed "s|^Icon=.*|Icon=$svg|" "$2")
+    [ "$new" != "$(cat "$icon")" ] || return 0
+    [ -f "$backup/$1" ] || cp "$icon" "$backup/$1"
+    printf '%s\n' "$new" > "$icon"
+    chmod 0644 "$icon"
+}
+restyle sdrpp.desktop "$apps/sdrpp.desktop" sdrpp
+restyle SDRangel.desktop "$apps/SDRangel.desktop" sdrangel
+restyle retroarch.desktop /usr/share/applications/retroarch.desktop retroarch
+# The same style for the panel's launchers (and these programs in the menu): the user's own copy of a system
+# launcher with our icon. A copy somebody else put there is left alone.
+panel_changed=
+restyle_app() {    # launcher in /usr/share/applications, icon
+    src=/usr/share/applications/$1
+    [ -f "$src" ] || src=/usr/local/share/applications/$1
+    dst=$apps/$1
+    svg=/usr/share/uconsole-hub/icons/$2.svg
+    [ -f "$src" ] && [ -f "$svg" ] || return 0
+    if [ -f "$dst" ] && ! grep -q '^Icon=/usr/share/uconsole-hub/icons/' "$dst"; then return 0; fi
+    new=$(sed "s|^Icon=.*|Icon=$svg|" "$src")
+    if [ -f "$dst" ] && [ "$new" = "$(cat "$dst")" ]; then return 0; fi
+    printf '%s\n' "$new" > "$dst"
+    panel_changed=1
+}
+restyle_app lxde-x-www-browser.desktop browser
+restyle_app pcmanfm.desktop files
+restyle_app lxterminal.desktop terminal
+# programs of the menu whose icon no theme can reach: a name the file manager uses too, or a path
+restyle_app raindrop.desktop app-screen
+restyle_app rpinters.desktop app-printers
+restyle_app xgps.desktop app-gps
+restyle_app xgpsspeed.desktop app-gps
+# the panel keeps the icons it started with (touching its settings file is not enough): lwrespawn starts it again
+if [ -n "$panel_changed" ]; then pkill -u "$(id -u)" -x wf-panel-pi || true; fi
 update-desktop-database "$apps" 2>/dev/null || true
 # (the hub's section icons are put on the desktop by install.sh)
 [ -f ~/Desktop/SDRangel.desktop ] && grep -q uconsole-sdr-run ~/Desktop/SDRangel.desktop && chmod 0644 ~/Desktop/SDRangel.desktop
