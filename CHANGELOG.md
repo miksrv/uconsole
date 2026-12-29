@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.2.0
+
+### Minor Changes
+
+- Screen off when idle and Lock when idle on the Power page: after a chosen time without input the screen goes off, or asks for the password; not while the receiver, an SDR program or a game is on it
+- Mesh: "@" in a channel offers the nodes that wrote there, a click on a quote shows the message it is of
+- The desktop has one look: icons of the panel, the menu and the programs in the hub's style, the widget in the colours and the font of the system
+- The look of the desktop is kept in the repo and applied to a new system; what it replaces is backed up first
+
+### Patch Changes
+
+- A deploy no longer moves the icons on the desktop
+- The power saver brings back a screen that had gone off by itself
+
 ## 1.1.0
 
 ### Minor Changes
