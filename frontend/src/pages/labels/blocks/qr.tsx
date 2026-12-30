@@ -3,11 +3,12 @@ import React, { useRef, useState } from 'react'
 import { Button, Tabs, useToast } from '../../../components/ui'
 import { api } from '../../../lib/api'
 
-import { Check, Line, PlacePicker, useAlive } from '../controls'
+import { Check, Line, useAlive } from '../controls'
 import type { QrBlock } from '../model'
+import { PlaceFields } from '../PlaceFields'
 import type { BlockPlugin, ControlsProps } from '../plugin'
 
-import { QR_KINDS, qrText } from './qrText'
+import { placeWords, QR_KINDS, qrText, WHERE } from './qrText'
 
 export const qr = (kind: string, fields: Record<string, string> = {}, patch: Partial<QrBlock> = {}): QrBlock => ({
     type: 'qr',
@@ -30,6 +31,9 @@ const QR_SIZES: Array<{ value: QrBlock['module']; label: string }> = [
     { value: 3, label: 'Smallest a phone reads' }
 ]
 
+/** A coordinate of a place code, kept as words among its fields. */
+const degrees = (value = ''): number | undefined => (value.trim() && Number.isFinite(Number(value.replace(',', '.'))) ? Number(value.replace(',', '.')) : undefined)
+
 const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
     const toast = useToast()
     const kind = QR_KINDS.find((k) => k.value === block.kind) ?? QR_KINDS[0]
@@ -39,6 +43,13 @@ const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
     const fields = useRef(block.fields)
     fields.current = block.fields
     const set = (fields: Record<string, string>, more: Partial<QrBlock> = {}) => onChange({ fields, text: qrText(kind.value, fields), ...more })
+
+    /** Another point: its coordinates and its name, where they are written in the words next to the code, change with it. */
+    const setPlace = (place: Record<string, string>, name = '', before = '') => {
+        const next = { ...block.fields, ...place }
+        const words = block.caption.replace(placeWords(block.fields), () => placeWords(next))
+        set(next, { caption: words ? words.replace(name && before && words.includes(before) ? before : WHERE, () => name || WHERE) : name })
+    }
 
     const fromHotspot = async () => {
         setBusy(true)
@@ -96,52 +107,55 @@ const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
                     </select>
                 </label>
             </div>
-            <div className='label-controls'>
-                {kind.fields.map((field) =>
-                    field.type === 'check' ? (
-                        <div
-                            key={field.key}
-                            className='field wide'
-                        >
-                            <Check
-                                on={block.fields[field.key] === '1'}
-                                onChange={(on) => set({ ...block.fields, [field.key]: on ? '1' : '' })}
+            {/* the fields of a place are its own controls, below */}
+            {kind.value !== 'geo' && (
+                <div className='label-controls'>
+                    {kind.fields.map((field) =>
+                        field.type === 'check' ? (
+                            <div
+                                key={field.key}
+                                className='field wide'
                             >
-                                {field.label}
-                            </Check>
-                        </div>
-                    ) : (
-                        // the name of a field is its placeholder: a dozen of them fit the panel without a label each
-                        <div
-                            key={field.key}
-                            className={`field${field.type === 'area' || kind.fields.length === 1 ? ' wide' : ''}`}
-                        >
-                            {field.type === 'area' ? (
-                                <textarea
-                                    rows={3}
-                                    maxLength={400}
-                                    value={block.fields[field.key] ?? ''}
-                                    aria-label={field.label}
-                                    placeholder={field.label}
-                                    onChange={(e) => set({ ...block.fields, [field.key]: e.target.value })}
-                                />
-                            ) : (
-                                <input
-                                    type={field.type ?? 'text'}
-                                    value={block.fields[field.key] ?? ''}
-                                    aria-label={field.label}
-                                    title={field.label}
-                                    placeholder={field.label}
-                                    autoCapitalize={field.type === 'url' || field.type === 'email' ? 'none' : undefined}
-                                    autoCorrect='off'
-                                    spellCheck={false}
-                                    onChange={(e) => set({ ...block.fields, [field.key]: e.target.value })}
-                                />
-                            )}
-                        </div>
-                    )
-                )}
-            </div>
+                                <Check
+                                    on={block.fields[field.key] === '1'}
+                                    onChange={(on) => set({ ...block.fields, [field.key]: on ? '1' : '' })}
+                                >
+                                    {field.label}
+                                </Check>
+                            </div>
+                        ) : (
+                            // the name of a field is its placeholder: a dozen of them fit the panel without a label each
+                            <div
+                                key={field.key}
+                                className={`field${field.type === 'area' || kind.fields.length === 1 ? ' wide' : ''}`}
+                            >
+                                {field.type === 'area' ? (
+                                    <textarea
+                                        rows={3}
+                                        maxLength={400}
+                                        value={block.fields[field.key] ?? ''}
+                                        aria-label={field.label}
+                                        placeholder={field.label}
+                                        onChange={(e) => set({ ...block.fields, [field.key]: e.target.value })}
+                                    />
+                                ) : (
+                                    <input
+                                        type={field.type ?? 'text'}
+                                        value={block.fields[field.key] ?? ''}
+                                        aria-label={field.label}
+                                        title={field.label}
+                                        placeholder={field.label}
+                                        autoCapitalize={field.type === 'url' || field.type === 'email' ? 'none' : undefined}
+                                        autoCorrect='off'
+                                        spellCheck={false}
+                                        onChange={(e) => set({ ...block.fields, [field.key]: e.target.value })}
+                                    />
+                                )}
+                            </div>
+                        )
+                    )}
+                </div>
+            )}
             {kind.value === 'wifi' && (
                 <Line>
                     <Button
@@ -155,11 +169,14 @@ const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
                 </Line>
             )}
             {kind.value === 'geo' && (
-                <Line>
-                    <PlacePicker
-                        onPick={(lat, lon, name) => set({ ...block.fields, lat: lat.toFixed(5), lon: lon.toFixed(5) }, block.caption ? {} : { caption: name })}
-                    />
-                </Line>
+                <PlaceFields
+                    lat={degrees(block.fields.lat)}
+                    lon={degrees(block.fields.lon)}
+                    locate
+                    onChange={(place, name, before) =>
+                        setPlace(Object.fromEntries(Object.entries(place).map(([key, value]) => [key, value === undefined ? '' : String(value)])), name, before)
+                    }
+                />
             )}
             <textarea
                 rows={2}

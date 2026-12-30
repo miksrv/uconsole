@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 
 import type { IconName } from '../../components/Icon'
 import { Button, useToast } from '../../components/ui'
-import { api, type Place } from '../../lib/api'
+import { api } from '../../lib/api'
 
 export const Check: React.FC<{ on: boolean; onChange: (on: boolean) => void; children: React.ReactNode }> = ({ on, onChange, children }) => (
     <label className='check'>
@@ -77,64 +77,68 @@ export const useAlive = (): React.RefObject<boolean> => {
     return alive
 }
 
-/** The points saved on the map, asked when a block wants one. */
-const usePlaces = () => {
-    const toast = useToast()
-    const [places, setPlaces] = useState<Place[]>()
-    const [busy, setBusy] = useState(false)
-    const load = async () => {
-        setBusy(true)
-        try {
-            const points = (await api.places.list()).features.filter((p) => p.geometry.type === 'Point')
-            setPlaces(points)
-            if (!points.length) {
-                toast('No points are saved on the map yet.')
-            }
-        } catch (e) {
-            toast((e as Error).message, 'error')
-        } finally {
-            setBusy(false)
-        }
-    }
-    return { places, busy, load }
+/** A pair pasted into either field ("37.8, -122.4") fills both. Only pasted: typed, "55,75" is one number with a comma. */
+export const pair = (value: string): [number, number] | undefined => {
+    const parts = value.trim().split(/[\s,;]+/)
+    const [lat, lon] = parts.map(Number)
+    return parts.length === 2 && parts.every((part) => /\d/.test(part)) && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+        ? [lat, lon]
+        : undefined
 }
 
 /** Controls side by side on one line, sharing its width; a button with only an icon keeps its square. */
 export const Line: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className='label-line'>{children}</div>
 
-/** Pick one of the points saved on the map: a button first, the list once it was asked. One control of a `Line`. */
-export const PlacePicker: React.FC<{ onPick: (lat: number, lon: number, name: string) => void }> = ({ onPick }) => {
-    const { places, busy, load } = usePlaces()
-    return places?.length ? (
+const short = (degrees: number): string => degrees.toFixed(5)
+
+/**
+ * The points saved on the map as a list; the one the block stands at is shown chosen. One control of a `Line`.
+ * `before`: the name of the point that was chosen until now.
+ */
+export const PlacePicker: React.FC<{
+    at?: { lat: number; lon: number }
+    onPick: (lat: number, lon: number, name: string, before?: string) => void
+}> = ({ at, onPick }) => {
+    const toast = useToast()
+    const [places, setPlaces] = useState<Array<{ id: string; lat: number; lon: number; name: string }>>()
+    useEffect(() => {
+        api.places.list().then(
+            ({ features }) =>
+                setPlaces(
+                    features.flatMap(({ id, geometry, properties }) =>
+                        geometry.type === 'Point' ? [{ id: String(id), lat: geometry.coordinates[1], lon: geometry.coordinates[0], name: properties.name ?? '' }] : []
+                    )
+                ),
+            (e: Error) => {
+                toast(e.message, 'error')
+                setPlaces([])
+            }
+        )
+        // asked once, when the controls open
+    }, [])
+    const current = at && places?.find((place) => short(place.lat) === short(at.lat) && short(place.lon) === short(at.lon))
+    return (
         <select
             aria-label='A point saved on the map'
-            value=''
+            title='Take a point saved on the map'
+            value={current?.id ?? ''}
+            disabled={!places?.length}
             onChange={(e) => {
-                const place = places.find((p) => String(p.id) === e.target.value)
-                if (place?.geometry.type === 'Point') {
-                    const [lon, lat] = place.geometry.coordinates
-                    onPick(lat, lon, place.properties.name ?? '')
+                const place = places?.find((one) => one.id === e.target.value)
+                if (place) {
+                    onPick(place.lat, place.lon, place.name, current?.name)
                 }
             }}
         >
-            <option value=''>Saved point…</option>
-            {places.map((place) => (
+            <option value=''>{places && !places.length ? 'No saved points' : 'Saved point'}</option>
+            {places?.map((place) => (
                 <option
                     key={place.id}
                     value={place.id}
                 >
-                    {place.properties.name || `Point ${place.id}`}
+                    {place.name || `Point ${place.id}`}
                 </option>
             ))}
         </select>
-    ) : (
-        <Button
-            icon='location'
-            busy={busy}
-            title='Take a point saved on the map'
-            onClick={() => void load()}
-        >
-            Saved point
-        </Button>
     )
 }

@@ -3,16 +3,35 @@ import React, { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import type { Map as MapLibre } from 'maplibre-gl'
 
-import { Empty } from '../../components/ui'
+import { Icon } from '../../components/Icon'
+import { Button, Empty } from '../../components/ui'
+import { useLocate } from '../../lib/useLocate'
 import { MapView } from '../../map/MapView'
 import { useBasemap } from '../map/useBasemaps'
 
-const MapPicker: React.FC<{ at?: { lat: number; lon: number }; onPick: (lat: number, lon: number) => void }> = ({ at, onPick }) => {
+import { useAlive } from './controls'
+
+const MapPicker: React.FC<{ at?: { lat: number; lon: number }; locate?: boolean; onPick: (lat: number, lon: number) => void }> = ({
+    at,
+    locate: canLocate,
+    onPick
+}) => {
     const { basemap, flavor, ready } = useBasemap()
     const [map, setMap] = useState<MapLibre | null>(null)
     const start = useRef(at)
     const pick = useRef(onPick)
     pick.current = onPick
+    const { busy, locate } = useLocate()
+    const alive = useAlive()
+
+    /** The mark goes where the uConsole is. The GPS may take 90 s: the window can be closed by then. */
+    const toMe = async () => {
+        const position = await locate()
+        if (map && position && alive.current) {
+            pick.current(position.lat, position.lon)
+            map.easeTo({ center: [position.lon, position.lat], zoom: Math.max(map.getZoom(), 14) })
+        }
+    }
 
     useEffect(() => {
         if (!map) {
@@ -39,14 +58,29 @@ const MapPicker: React.FC<{ at?: { lat: number; lon: number }; onPick: (lat: num
         return <Empty>{ready ? 'No map is stored and there is no internet.' : 'Loading…'}</Empty>
     }
     return (
-        <MapView
-            basemap={basemap}
-            flavor={flavor}
-            className='pass-map'
-            center={start.current ? [start.current.lon, start.current.lat] : undefined}
-            zoom={start.current ? 13 : undefined}
-            onMap={setMap}
-        />
+        <>
+            <MapView
+                basemap={basemap}
+                flavor={flavor}
+                className='pass-map'
+                center={start.current ? [start.current.lon, start.current.lat] : undefined}
+                zoom={start.current ? 13 : undefined}
+                onMap={setMap}
+            />
+            {canLocate && (
+                <div className='map-draw map-home'>
+                    <Button
+                        aria-label='My position'
+                        title='Where the uConsole is: asks the GPS, up to 90 seconds'
+                        busy={busy}
+                        disabled={!map}
+                        onClick={() => void toMe()}
+                    >
+                        <Icon name='locate' />
+                    </Button>
+                </div>
+            )}
+        </>
     )
 }
 

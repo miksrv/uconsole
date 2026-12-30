@@ -66,6 +66,15 @@ export const QR_KINDS: Array<{ value: string; label: string; hint: string; field
     { value: 'text', label: 'Text', hint: 'The phone shows the text.', fields: [{ key: 'text', label: 'Text', type: 'area' }] }
 ]
 
+/** Stands where the name of the place goes, until it is typed over or a saved point brings its own. */
+export const WHERE = 'Where it was found'
+
+/** The coordinates of a place code as words, for the text next to it; what to put there while there are none. */
+export const placeWords = (fields: Record<string, string>): string => {
+    const [lat, lon] = [fields.lat?.trim(), fields.lon?.trim()]
+    return lat && lon ? `${lat}, ${lon}` : 'Latitude, longitude'
+}
+
 const wifiEscape = (value: string): string => value.replace(/([\\;,:"])/g, '\\$1')
 const cardEscape = (value: string): string => value.replace(/([\\;,])/g, '\\$1').replace(/\r?\n/g, '\\n')
 const link = (value: string): string => (!value || /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`)
