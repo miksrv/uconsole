@@ -685,7 +685,9 @@ const ChannelsPane: React.FC<{ config: MeshConfig; onSaved: () => void }> = ({ c
     const toast = useToast()
     const deleteChannel = useDeleteChannel()
     const [editing, setEditing] = useState<MeshChannel | 'new'>()
-    const [sharing, setSharing] = useState<MeshChannel>()
+    const [shared, setShared] = useState<MeshChannel>()
+    // as it is now: printing goes by the index, and another client can delete a channel before it
+    const sharing = shared && config.channels.find((channel) => channel.index === shared.index && channel.name === shared.name)
     const [link, setLink] = useState('')
     const [busy, setBusy] = useState(false)
 
@@ -746,7 +748,7 @@ const ChannelsPane: React.FC<{ config: MeshConfig; onSaved: () => void }> = ({ c
                         <Button
                             size='sm'
                             icon='qr'
-                            onClick={() => setSharing(channel)}
+                            onClick={() => setShared(channel)}
                         >
                             Share
                         </Button>
@@ -812,7 +814,7 @@ const ChannelsPane: React.FC<{ config: MeshConfig; onSaved: () => void }> = ({ c
                     url={sharing.url}
                     channel={sharing}
                     note='Scan it with the Meshtastic app on another node: it adds this channel with its key.'
-                    onClose={() => setSharing(undefined)}
+                    onClose={() => setShared(undefined)}
                 />
             )}
         </>

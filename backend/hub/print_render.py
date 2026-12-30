@@ -291,14 +291,16 @@ class Strip:
         while not full and module > 3 and len(rows) * module > INNER - 40:
             module -= 1
         side = len(rows) * module
+        # white above and below: four modules, as the standard asks, where the modules are large
+        white = max(10, 4 * module) if full else 10
 
         def paint(draw, _image, y):
             left = (WIDTH - side) // 2
             for r, row in enumerate(rows):
                 for c, dark in enumerate(row):
                     if dark:
-                        draw.rectangle((left + c * module, y + 10 + r * module, left + (c + 1) * module - 1, y + 10 + (r + 1) * module - 1), fill=0)
-        self._add(side + 20, paint)
+                        draw.rectangle((left + c * module, y + white + r * module, left + (c + 1) * module - 1, y + white + (r + 1) * module - 1), fill=0)
+        self._add(side + 2 * white, paint)
         return self.text(caption, 12, align='center') if caption else self
 
     def picture(self, picture: Image.Image) -> 'Strip':

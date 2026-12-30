@@ -23,11 +23,13 @@ const MapPicker: React.FC<{ at?: { lat: number; lon: number }; locate?: boolean;
     pick.current = onPick
     const { busy, locate } = useLocate()
     const alive = useAlive()
+    const clicks = useRef(0)
 
-    /** The mark goes where the uConsole is. The GPS may take 90 s: the window can be closed by then. */
+    /** The mark goes where the uConsole is. The GPS may take 90 s: by then the window can be closed, or a place clicked. */
     const toMe = async () => {
+        const before = clicks.current
         const position = await locate()
-        if (map && position && alive.current) {
+        if (map && position && alive.current && clicks.current === before) {
             pick.current(position.lat, position.lon)
             map.easeTo({ center: [position.lon, position.lat], zoom: Math.max(map.getZoom(), 14) })
         }
@@ -38,7 +40,12 @@ const MapPicker: React.FC<{ at?: { lat: number; lon: number }; locate?: boolean;
             return
         }
         map.getCanvas().style.cursor = 'crosshair'
-        const click = (e: maplibregl.MapMouseEvent) => pick.current(e.lngLat.lat, e.lngLat.lng)
+        const click = (e: maplibregl.MapMouseEvent) => {
+            clicks.current += 1
+            // past the date line MapLibre counts on: 190 is -170
+            const { lat, lng } = e.lngLat.wrap()
+            pick.current(lat, lng)
+        }
         map.on('click', click)
         return () => void map.off('click', click)
     }, [map])

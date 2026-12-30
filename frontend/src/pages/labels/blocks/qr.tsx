@@ -8,7 +8,7 @@ import type { QrBlock } from '../model'
 import { PlaceFields } from '../PlaceFields'
 import type { BlockPlugin, ControlsProps } from '../plugin'
 
-import { placeWords, QR_KINDS, qrText, WHERE } from './qrText'
+import { placeCaption, QR_KINDS, qrText } from './qrText'
 
 export const qr = (kind: string, fields: Record<string, string> = {}, patch: Partial<QrBlock> = {}): QrBlock => ({
     type: 'qr',
@@ -44,11 +44,9 @@ const QrControls: React.FC<ControlsProps<QrBlock>> = ({ block, onChange }) => {
     fields.current = block.fields
     const set = (fields: Record<string, string>, more: Partial<QrBlock> = {}) => onChange({ fields, text: qrText(kind.value, fields), ...more })
 
-    /** Another point: its coordinates and its name, where they are written in the words next to the code, change with it. */
-    const setPlace = (place: Record<string, string>, name = '', before = '') => {
+    const setPlace = (place: Record<string, string>, name?: string, before?: string) => {
         const next = { ...block.fields, ...place }
-        const words = block.caption.replace(placeWords(block.fields), () => placeWords(next))
-        set(next, { caption: words ? words.replace(name && before && words.includes(before) ? before : WHERE, () => name || WHERE) : name })
+        set(next, { caption: placeCaption(block.caption, block.fields, next, name, before) })
     }
 
     const fromHotspot = async () => {

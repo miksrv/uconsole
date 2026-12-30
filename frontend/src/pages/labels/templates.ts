@@ -23,7 +23,12 @@ const HERE_FRESH_S = 15 * 60
 /** Where the uConsole is, when its GPS knew it a short while ago. The GPS is not woken for this: that takes up to 90 s. */
 const here = async (): Promise<{ lat: string; lon: string } | undefined> => {
     try {
-        const { saved, gps } = await api.location.get()
+        // a hub that is slow to answer does not hold the label up
+        const answer = await Promise.race([api.location.get(), new Promise<undefined>((resolve) => setTimeout(resolve, 2000))])
+        if (!answer) {
+            return undefined
+        }
+        const { saved, gps } = answer
         const since = Date.now() / 1000 - HERE_FRESH_S
         const at = gps.fix && gps.fix.received > since ? gps.fix : saved?.source === 'gps' && saved.time > since ? saved : undefined
         return at && { lat: at.lat.toFixed(5), lon: at.lon.toFixed(5) }
@@ -143,7 +148,7 @@ export const TEMPLATES: Template[] = [
         name: 'Stone',
         icon: 'gem',
         hint: 'Where and when it was found, with a code of the place',
-        // no map block here: its ground may be asked from the internet, and the GPS position never goes out
+        // no map block here: for its ground the hub may ask the internet, with nobody looking at a map
         make: async () => {
             const at = await here()
             // the empty line is a small gap on paper

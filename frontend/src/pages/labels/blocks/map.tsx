@@ -59,7 +59,11 @@ const MapControls: React.FC<ControlsProps<MapBlock>> = ({ block, onChange }) => 
                 lat={unset ? undefined : block.lat}
                 lon={unset ? undefined : block.lon}
                 // a field emptied or half typed leaves the map where it was
-                onChange={({ lat = block.lat, lon = block.lon }, name = block.name) => onChange({ lat, lon, name })}
+                // the caption that came with a saved point leaves with it
+                onChange={({ lat = block.lat, lon = block.lon }, name, before) =>
+                    (lat !== block.lat || lon !== block.lon || name !== undefined) &&
+                    onChange({ lat, lon, name: name ?? (before && block.name === before ? '' : block.name) })
+                }
             />
             {/* the mark and the word under it: an icon that opens the icons, and a field */}
             <Line>

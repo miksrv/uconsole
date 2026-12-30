@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 import type { IconName } from '../../components/Icon'
-import { Button, useToast } from '../../components/ui'
+import { Button } from '../../components/ui'
 import { api } from '../../lib/api'
 
 export const Check: React.FC<{ on: boolean; onChange: (on: boolean) => void; children: React.ReactNode }> = ({ on, onChange, children }) => (
@@ -91,54 +91,64 @@ export const Line: React.FC<{ children: React.ReactNode }> = ({ children }) => <
 
 const short = (degrees: number): string => degrees.toFixed(5)
 
-/**
- * The points saved on the map as a list; the one the block stands at is shown chosen. One control of a `Line`.
- * `before`: the name of the point that was chosen until now.
- */
-export const PlacePicker: React.FC<{
-    at?: { lat: number; lon: number }
-    onPick: (lat: number, lon: number, name: string, before?: string) => void
-}> = ({ at, onPick }) => {
-    const toast = useToast()
-    const [places, setPlaces] = useState<Array<{ id: string; lat: number; lon: number; name: string }>>()
-    useEffect(() => {
+/** A point saved on the map, as the controls of a place need it. */
+export interface SavedPoint {
+    id: string
+    lat: number
+    lon: number
+    name: string
+}
+
+/** The points saved on the map, and the one that stands at `at`. Asked when the controls open. */
+export const useSavedPoints = (at?: { lat: number; lon: number }) => {
+    const [points, setPoints] = useState<SavedPoint[]>()
+    const [failed, setFailed] = useState(false)
+    const load = () =>
         api.places.list().then(
-            ({ features }) =>
-                setPlaces(
+            ({ features }) => {
+                setFailed(false)
+                setPoints(
                     features.flatMap(({ id, geometry, properties }) =>
                         geometry.type === 'Point' ? [{ id: String(id), lat: geometry.coordinates[1], lon: geometry.coordinates[0], name: properties.name ?? '' }] : []
                     )
-                ),
-            (e: Error) => {
-                toast(e.message, 'error')
-                setPlaces([])
-            }
+                )
+            },
+            () => setFailed(true)
         )
-        // asked once, when the controls open
+    useEffect(() => {
+        void load()
     }, [])
-    const current = at && places?.find((place) => short(place.lat) === short(at.lat) && short(place.lon) === short(at.lon))
-    return (
-        <select
-            aria-label='A point saved on the map'
-            title='Take a point saved on the map'
-            value={current?.id ?? ''}
-            disabled={!places?.length}
-            onChange={(e) => {
-                const place = places?.find((one) => one.id === e.target.value)
-                if (place) {
-                    onPick(place.lat, place.lon, place.name, current?.name)
-                }
-            }}
-        >
-            <option value=''>{places && !places.length ? 'No saved points' : 'Saved point'}</option>
-            {places?.map((place) => (
-                <option
-                    key={place.id}
-                    value={place.id}
-                >
-                    {place.name || `Point ${place.id}`}
-                </option>
-            ))}
-        </select>
-    )
+    const current = at && points?.find((point) => short(point.lat) === short(at.lat) && short(point.lon) === short(at.lon))
+    return { points, failed, load, current }
 }
+
+/** The points saved on the map as a list; the one the block stands at is shown chosen. One control of a `Line`. */
+export const PlacePicker: React.FC<{ saved: ReturnType<typeof useSavedPoints>; onPick: (point: SavedPoint) => void }> = ({
+    saved: { points, failed, load, current },
+    onPick
+}) => (
+    <select
+        aria-label='A point saved on the map'
+        title='Take a point saved on the map'
+        value={current?.id ?? ''}
+        disabled={!failed && !points?.length}
+        // the hub did not answer: a press asks again
+        onFocus={() => failed && void load()}
+        onChange={(e) => {
+            const point = points?.find((one) => one.id === e.target.value)
+            if (point) {
+                onPick(point)
+            }
+        }}
+    >
+        <option value=''>{failed ? 'Not loaded: try again' : points && !points.length ? 'No saved points' : 'Saved point'}</option>
+        {points?.map((point) => (
+            <option
+                key={point.id}
+                value={point.id}
+            >
+                {point.name || `Point ${point.id}`}
+            </option>
+        ))}
+    </select>
+)

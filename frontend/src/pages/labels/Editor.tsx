@@ -93,6 +93,8 @@ export const LabelEditor: React.FC = () => {
     }
     const [copies, setCopies] = useState(1)
     const [window_, setWindow] = useState<'open' | 'new' | 'print' | 'save'>()
+    const windowNow = useRef(window_)
+    windowNow.current = window_
     // the list of blocks under the Block button of the bar
     const [menu, setMenu] = useState<HTMLElement | null>(null)
     const [leaving, setLeaving] = useState<{ go: () => void }>()
@@ -166,7 +168,8 @@ export const LabelEditor: React.FC = () => {
             return
         }
         const next = await template.make(context)
-        if (next) {
+        // a beginning can take a moment (a photo, the place of a stone): closing the window meanwhile gives it up
+        if (next && windowNow.current === 'new') {
             // the words of a beginning are selected, to be typed over
             const first = next.blocks[0]
             start(next, first && pluginOf(first.type).typed ? { at: 0 } : null)

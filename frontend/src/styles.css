@@ -1829,7 +1829,7 @@ dialog.modal {
 dialog.modal::backdrop {
     background: var(--backdrop);
 }
-/* never taller than the screen: what is between the head and the foot scrolls (.label-saved, .print-paper...) */
+/* never taller than the screen: what is between the head and the foot scrolls (.modal-body, .modal-list, .label-saved, .print-paper) */
 dialog.modal[open] {
     display: flex;
     flex-direction: column;
@@ -1858,6 +1858,11 @@ dialog.modal[open] {
     color: var(--text);
     text-transform: none;
     letter-spacing: -0.01em;
+}
+.modal-body,
+.modal-list {
+    min-height: 0;
+    overflow-y: auto;
 }
 .modal-body {
     padding: 16px 20px 18px;

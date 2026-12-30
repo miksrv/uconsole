@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { lazyPage } from '../../components/PageGuard'
 import { Button, Dialog, Loading } from '../../components/ui'
 
-import { Line, pair, PlacePicker } from './controls'
+import { Line, pair, PlacePicker, useSavedPoints } from './controls'
 
 /**
  * The field of a latitude or a longitude. What is typed takes effect at once, not when the field is left:
@@ -118,12 +118,24 @@ export const PlaceFields: React.FC<{
     lon: number | undefined
     /** the window with the map can ask the GPS where the uConsole is */
     locate?: boolean
-    /** only what changed; undefined: that field holds no coordinate now. `name`: of a saved point, when one was taken, `before`: of the one it replaces */
+    /**
+     * Another place, only what changed of it; undefined: that field holds no coordinate now. `name`: of the saved
+     * point, when one was taken; `before`: of the saved point the block stood at until now.
+     */
     onChange: (place: { lat?: number; lon?: number }, name?: string, before?: string) => void
 }> = ({ lat, lon, locate, onChange }) => {
     const [onMap, setOnMap] = useState(false)
-    const both = (lat: number, lon: number) => onChange({ lat, lon })
-    const at = lat === undefined || lon === undefined ? undefined : { lat, lon }
+    // an old label can hold anything that was typed: a map stops working at a latitude of 122
+    const at = lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180 ? undefined : { lat, lon }
+    const saved = useSavedPoints(at)
+    const change = (place: { lat?: number; lon?: number }, name?: string) => {
+        const now = { lat, lon, ...place }
+        // "37.80" typed over "37.8" is the same place: its name stays
+        if (name !== undefined || now.lat !== lat || now.lon !== lon) {
+            onChange(place, name, saved.current?.name)
+        }
+    }
+    const both = (lat: number, lon: number) => change({ lat, lon })
     return (
         <>
             <Line>
@@ -135,8 +147,8 @@ export const PlaceFields: React.FC<{
                     On the map
                 </Button>
                 <PlacePicker
-                    at={at}
-                    onPick={(lat, lon, name, before) => onChange({ lat: short(lat), lon: short(lon) }, name, before)}
+                    saved={saved}
+                    onPick={(point) => change({ lat: short(point.lat), lon: short(point.lon) }, point.name)}
                 />
             </Line>
             {onMap && (
@@ -153,7 +165,7 @@ export const PlaceFields: React.FC<{
                     part={0}
                     value={lat}
                     limit={90}
-                    onChange={(lat) => onChange({ lat })}
+                    onChange={(lat) => change({ lat })}
                     onPair={both}
                 />
                 <Coordinate
@@ -161,7 +173,7 @@ export const PlaceFields: React.FC<{
                     part={1}
                     value={lon}
                     limit={180}
-                    onChange={(lon) => onChange({ lon })}
+                    onChange={(lon) => change({ lon })}
                     onPair={both}
                 />
             </Line>

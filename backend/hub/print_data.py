@@ -483,7 +483,9 @@ def channel(index: int) -> dict | None:
         found = next((c for c in meshdb.get_state(db, 'channels', []) if c['index'] == index), None)
     finally:
         db.close()
-    return found and {**_head(), 'index': index, 'name': found['name'], 'url': found['url']}
+    if not found or not found.get('url'):
+        return None
+    return {**_head(), 'index': index, 'name': found['name'], 'url': found['url']}
 
 
 def aircraft(hex_id: str) -> dict | None:
