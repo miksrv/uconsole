@@ -218,22 +218,29 @@ def _qr(block: dict, width: int) -> Image.Image:
     plate, draw = _sheet(side + 2 * quiet, side + 2 * quiet)
     for r, row in enumerate(rows):
         for c, dark in enumerate(row):
-            if dark:
+            if dark and block.get('text'):
                 draw.rectangle((quiet + c * module, quiet + r * module, quiet + (c + 1) * module - 1, quiet + (r + 1) * module - 1), fill=0)
 
+    if not block.get('text'):
+        # nothing to put into it yet: an empty square, not a code that reads as nothing
+        draw.rectangle((quiet, quiet, quiet + side - 1, quiet + side - 1), outline=0, width=2)
+
     if beside and width - plate.width >= 100:
-        # the code at the left and the words next to it: the first line is the name, the rest is smaller
+        # the code at the left and the words next to it: the first line is the name, the rest is smaller; an empty line
+        # after the name is a small gap
         first, _, rest = caption.partition('\n')
         words = [_text({'text': first, 'size': 18, 'bold': True, 'align': 'left'}, width - plate.width - 4)]
         if rest.strip():
             words.append(_text({'text': rest, 'size': 14, 'align': 'left'}, width - plate.width - 4))
-        tall = sum(w.height for w in words)
+        gap = 8 if len(words) > 1 and rest.startswith('\n') else 0
+        tall = sum(w.height for w in words) + gap
         image, _ = _sheet(width, max(plate.height, tall))
         image.paste(plate, (0, (image.height - plate.height) // 2))
         y = (image.height - tall) // 2
         for part in words:
             image.paste(part, (plate.width + 4, y))
-            y += part.height
+            y += part.height + gap
+            gap = 0
         return image
     under = _text({'text': caption, 'size': 14, 'align': 'center'}, width) if caption else None
     image, _ = _sheet(width, plate.height + (under.height if under else 0))
@@ -442,6 +449,10 @@ def _selftest() -> None:
         assert made.width == 300 and made.height > 4 * one.height, style        # three items, the last of two lines or more
         assert made.crop((0, 0, 16, made.height)).getextrema() == (255, 255), style     # the indent stays white
         assert ImageOps.invert(made.crop((16, 0, 40, one.height))).getbbox(), style     # the mark of the first item
+    beside = [_qr({'text': 'geo:1,2', 'side': 'beside', 'module': 2, 'caption': c}, 300).height for c in ('Name\n1\n2\n3\n4', 'Name\n\n1\n2\n3\n4')]
+    empty = _qr({'text': '', 'module': 6}, 300).convert('L')
+    assert empty.getpixel((150, empty.height // 2)) == 255 and 0 in empty.getdata(), 'an empty square'
+    assert beside[1] == beside[0] + 8, beside      # the gap after the name
     ticked = _list({'text': 'Tent', 'style': 'check', 'size': 40}, 300)
     assert ticked.getpixel((14, ticked.height // 2)) == 255     # a box is empty inside: it is ticked with a pen
     assert _list({}, 300).height > 0 and _list({'text': 'In a narrow column', 'indent': 96, 'size': 96}, 32).height > 0

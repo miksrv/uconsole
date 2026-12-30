@@ -250,6 +250,8 @@ Discussed 2026-12-21, not started. Roadmap item 8. An optional part for a public
 
 Order: (1) import and dose map (no hardware needed, the user already has a collection of tracks), (2) USB and spectrum sessions, (3) isotope identification, (4) live dose in uConsole tracks and Bluetooth.
 
+Discussed again 2026-12-29, still not started. How the user will use it: the Radiacode is not connected all the time, only for a job. Two main uses: (a) a track recorded on the phone goes onto the hub's map (part 1, no connection to the device needed); (b) connect, take the spectrum of a sample, see the isotopes, save it, print a sticker for it (parts 2, 3 and 5). The device is added over Bluetooth, like the printer, and only then the section appears. To decide at the start: Bluetooth or USB first (part 2 says USB, for overnight sessions; short ones are fine over Bluetooth).
+
 ### 1. Tracks from the phone app
 
 The user keeps recording with the Radiacode phone app and uploads the tracks to the hub instead of Radiaverse.
@@ -269,9 +271,12 @@ The phone cannot be left measuring all night; the uConsole can. The Radiacode ac
 - [ ] Background: a session without a sample, best overnight and in the same place, marked as background and picked when viewing a sample.
 - [ ] Subtraction in rates, not counts (each spectrum divided by its live time), so 8 h of sample and 12 h of background compare. Show the uncertainty; "below the detection limit" is an honest answer.
 
+- [ ] Short sessions too: a chosen time (1 min, 5 min) or until stopped, the spectrum growing on the screen.
+
 ### 3. Isotope identification
 
-- [ ] Energy calibration read from the device.
+- [ ] Energy calibration read from the device; a correction by a known peak (K-40), as the device drifts with time.
+- [ ] The isotopes found are listed with a rough confidence.
 - [ ] Peak search: smoothing, continuum subtraction, peaks. CsI(Tl) in the 102 resolves about 8-9 % at 662 keV: wide peaks, close lines merge.
 - [ ] A small line library of what is really met, from open data (IAEA / NNDC), kept in the repo: K-40 1460, Cs-137 662, Co-60 1173 / 1332, Am-241 59, I-131 364, the uranium / radium chain (Pb-214, Bi-214: 352, 609, 1764), the thorium chain (Pb-212, Tl-208: 239, 583, 2614), Lu-176.
 - [ ] Recognise chains by a set of lines, not one peak: 239 + 583 + 2614 is thorium (a lens, a gas mantle); 609 + 1764 without 2614 is radium or uranium (uranium glass, a dial).
@@ -284,6 +289,16 @@ The phone cannot be left measuring all night; the uConsole can. The Radiacode ac
 - [ ] Constant dose log (µSv/h, cps, dose, temperature, battery): home background over days, rain spikes (radon progeny), dose by altitude on a flight.
 - [ ] Alerts: a threshold or a jump over the own background goes to the journal, desktop, widget and sound like NOAA and Hazards; the current dose as a widget line.
 - [ ] Send a reading to a mesh channel with a button (never automatic). A reading as a field note on the map.
+
+### 5. Samples, stickers and the page (ideas of 2026-12-29)
+
+- [ ] Sample card: name, date, dose rate, isotopes found, the spectrum, a note, the place if wanted.
+- [ ] Sample library: all saved cards, with search and a filter by isotope (every sample with thorium).
+- [ ] Sticker for a sample or an isotope source on the thermal printer: name, date, dose rate, isotopes, a QR code that opens the card in the hub. Uses the existing print service, printed with a button.
+- [ ] Compare two spectra, one over the other: a sample and a reference, or two pieces of one mineral.
+- [ ] Dose rate of a sample at contact and at a distance: a hint on how to store it.
+- [ ] Export of a spectrum in a common format for BecqMoni and InterSpec (check which formats they read).
+- [ ] Page: a thin status line on top (connection, battery, dose rate); the spectrum large in the middle, linear / logarithmic scale (weak peaks at high energies need the logarithmic one), zoom, isotope names over the peaks; one large Start / Stop button with a timer below, then Save and Print.
 
 ## Printing (Bluetooth thermal printer)
 

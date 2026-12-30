@@ -101,7 +101,8 @@ async def print_preset(kind: str, hours: float | None = Query(None, ge=1, le=168
 
 @router.get('/cards/{kind}/{ident}.png')
 async def card_preview(kind: str, ident: str):
-    """One thing as it would be printed: `kind` is track, node, aircraft, sensor, point, sonde or hazard, `ident` its id."""
+    """One thing as it would be printed: `kind` is track, node, channel, aircraft, sensor, point,
+    sonde or hazard, `ident` its id."""
     return Response(await _do(printer.preview(kind, ident)), media_type='image/png', headers=PNG)
 
 

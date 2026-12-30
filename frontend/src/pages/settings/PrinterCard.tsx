@@ -108,22 +108,24 @@ const AddPrinter: React.FC<{ onClose: () => void; onAdded: (printer: PrinterStat
                     <Empty inline>No printer found. Is it on and near? A printer connected to a phone does not show up.</Empty>
                 </div>
             )}
-            {list.map((device) => (
-                <SettingRow
-                    key={device.address}
-                    name={device.name}
-                    hint={[device.signal === null ? undefined : `${device.signal} dBm`, device.paired ? 'paired before' : undefined].filter(Boolean).join(' · ')}
-                >
-                    <Button
-                        icon='add'
-                        busy={adding === device.address}
-                        disabled={!!adding || searching}
-                        onClick={() => void add(device)}
+            <div className='modal-list'>
+                {list.map((device) => (
+                    <SettingRow
+                        key={device.address}
+                        name={device.name}
+                        hint={[device.signal === null ? undefined : `${device.signal} dBm`, device.paired ? 'paired before' : undefined].filter(Boolean).join(' · ')}
                     >
-                        Add
-                    </Button>
-                </SettingRow>
-            ))}
+                        <Button
+                            icon='add'
+                            busy={adding === device.address}
+                            disabled={!!adding || searching}
+                            onClick={() => void add(device)}
+                        >
+                            Add
+                        </Button>
+                    </SettingRow>
+                ))}
+            </div>
         </Dialog>
     )
 }

@@ -1815,6 +1815,8 @@ input[type='range'] {
 /* Modal: a native <dialog>; the browser centres it and traps the focus. */
 dialog.modal {
     width: min(440px, calc(100vw - 32px));
+    /* a window opened from a centred place (Print in Share) is not centred by it */
+    text-align: left;
     padding: 0;
     margin: auto;
     border: 1px solid var(--border);
@@ -1827,7 +1829,11 @@ dialog.modal {
 dialog.modal::backdrop {
     background: var(--backdrop);
 }
+/* never taller than the screen: what is between the head and the foot scrolls (.modal-body, .modal-list, .label-saved, .print-paper) */
 dialog.modal[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 24px);
     animation: modal-in 0.16s ease-out;
 }
 @keyframes modal-in {
@@ -1837,6 +1843,7 @@ dialog.modal[open] {
     }
 }
 .modal-head {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1852,6 +1859,11 @@ dialog.modal[open] {
     text-transform: none;
     letter-spacing: -0.01em;
 }
+.modal-body,
+.modal-list {
+    min-height: 0;
+    overflow-y: auto;
+}
 .modal-body {
     padding: 16px 20px 18px;
     color: var(--text-2);
@@ -1860,6 +1872,7 @@ dialog.modal[open] {
     overflow-wrap: anywhere;
 }
 .modal-foot {
+    flex: none;
     display: flex;
     justify-content: flex-end;
     gap: 8px;
@@ -6708,10 +6721,15 @@ dialog.modal.wide.track-settings-dialog {
 }
 /* the window a place of a map is chosen in */
 .label-map-pick {
+    position: relative;
     height: min(60vh, 460px);
     display: flex;
 }
-.label-map-pick > * {
+/* "My position" under the zoom, which sits 12 px from the edge here */
+.label-map-pick > .map-draw.map-home {
+    top: 124px;
+}
+.label-map-pick > :not(.map-draw) {
     flex: 1;
     min-width: 0;
 }
@@ -6731,19 +6749,39 @@ dialog.modal.wide.track-settings-dialog {
     font-size: 13px;
 }
 /* controls side by side on one line of the panel: one height, the width shared; an icon stays a square */
+/* (a grid: in a flex row the padding of a list and of a field made their widths differ) */
 .label-line {
-    display: flex;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 8px;
+}
+.label-line:has(> .btn.icon-only) {
+    display: flex;
 }
 .label-line > * {
     flex: 1 1 0;
     min-width: 0;
 }
+.label-line > select {
+    padding-block: 0;
+    text-overflow: ellipsis;
+}
+.label-line > select:disabled {
+    color: var(--text-dim);
+    cursor: default;
+}
 .label-line > .btn.icon-only {
     flex: none;
 }
 .label-line > :is(input, select) {
-    height: var(--btn-h, 32px);
+    height: 32px;
+}
+@media (max-width: 900px) {
+    /* as high as a button is there */
+    .label-line > :is(input, select) {
+        height: 34px;
+    }
 }
 .labels-panel {
     width: 360px;
@@ -7126,11 +7164,19 @@ textarea.label-typing::placeholder {
     text-align: center;
     font-weight: 600;
 }
+/* lower than the screen on purpose: a row cut at the edge shows that the list scrolls */
+dialog.modal.label-new[open] {
+    max-height: min(440px, calc(100dvh - 24px));
+}
 .label-saved {
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 .label-saved-row {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -7157,6 +7203,7 @@ textarea.label-typing::placeholder {
     background: transparent;
     text-align: left;
     height: auto;
+    white-space: normal;
 }
 .label-saved-row > button:first-child:hover {
     background: var(--surface-2);
@@ -7170,6 +7217,9 @@ textarea.label-typing::placeholder {
     align-items: center;
     justify-content: flex-start;
     gap: 14px;
+}
+.label-begin > svg {
+    flex: none;
 }
 .label-begin > span {
     display: flex;

@@ -12,6 +12,7 @@ export const NewLabel: React.FC<{ onPick: (template: Template) => void; onClose:
     <Dialog
         title='New label'
         icon='label'
+        className='label-new'
         onClose={onClose}
     >
         <div className='label-saved'>
@@ -185,14 +186,14 @@ export const LeaveLabel: React.FC<{ name: string; busy: boolean; onStay: () => v
         foot={
             <>
                 <Button onClick={onStay}>Stay</Button>
-                <Button onClick={onLeave}>Leave without saving</Button>
+                <Button onClick={onLeave}>Leave</Button>
                 <Button
                     variant='primary'
                     icon='save'
                     busy={busy}
                     onClick={onSaveAndLeave}
                 >
-                    Save and leave
+                    Save
                 </Button>
             </>
         }

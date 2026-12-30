@@ -66,6 +66,34 @@ export const QR_KINDS: Array<{ value: string; label: string; hint: string; field
     { value: 'text', label: 'Text', hint: 'The phone shows the text.', fields: [{ key: 'text', label: 'Text', type: 'area' }] }
 ]
 
+/** Stands where the name of the place goes, until it is typed over or a saved point brings its own. */
+export const WHERE = 'Where it was found'
+
+/** The coordinates of a place code as words, for the text next to it; what to put there while there are none. */
+export const placeWords = (fields: Record<string, string>): string => {
+    const [lat, lon] = [fields.lat?.trim(), fields.lon?.trim()]
+    return lat && lon ? `${lat}, ${lon}` : 'Latitude, longitude'
+}
+
+/**
+ * The words next to a place code after its place changed: the line of its coordinates and the line of its name
+ * follow. Only whole lines: "30, 2" is also a part of a date. `name`: of the saved point that was taken,
+ * `before`: of the saved point the code stood at; its name must not stay beside other coordinates.
+ */
+export const placeCaption = (caption: string, was: Record<string, string>, now: Record<string, string>, name?: string, before?: string): string => {
+    const words = placeWords(was)
+    const lines = caption.split('\n').map((line) => (line.trim() === words ? placeWords(now) : line))
+    if (!caption.trim()) {
+        return name ?? ''
+    }
+    const at = lines.findIndex((line) => line.trim() === WHERE || (!!before && line.trim() === before.trim()))
+    if (at >= 0 && (name || lines[at].trim() !== WHERE)) {
+        // a name that stood alone is simply gone
+        lines[at] = name || (lines.length > 1 ? WHERE : '')
+    }
+    return lines.join('\n')
+}
+
 const wifiEscape = (value: string): string => value.replace(/([\\;,:"])/g, '\\$1')
 const cardEscape = (value: string): string => value.replace(/([\\;,])/g, '\\$1').replace(/\r?\n/g, '\\n')
 const link = (value: string): string => (!value || /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`)

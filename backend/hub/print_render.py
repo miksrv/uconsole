@@ -278,24 +278,29 @@ class Strip:
                 draw.text((x, y + height + 13), f'{n * ticks:g}' if n else f'0 {unit}', font=small, fill=0, anchor='mm' if n else 'lm')
         return self._add(height + 30, paint)
 
-    def qr(self, text: str, caption: str = '', module: int = 5) -> 'Strip':
-        """A QR code in the middle of the strip, `module` dots a square (5 is read by any phone), a line under it."""
+    def qr(self, text: str, caption: str = '', module: int = 5, full: bool = False) -> 'Strip':
+        """A QR code in the middle of the strip, `module` dots a square (5 is read by any phone), a line under it.
+        `full`: as wide as the strip allows (the paper is wider than the print, its edges are the white around the code)."""
         import qrcode   # only a strip with a code needs it
         code = qrcode.QRCode(border=0, error_correction=qrcode.constants.ERROR_CORRECT_M)
         code.add_data(text)
         code.make(fit=True)
         rows = code.get_matrix()
-        while module > 3 and len(rows) * module > INNER - 40:
+        if full:
+            module = max(1, INNER // len(rows))
+        while not full and module > 3 and len(rows) * module > INNER - 40:
             module -= 1
         side = len(rows) * module
+        # white above and below: four modules, as the standard asks, where the modules are large
+        white = max(10, 4 * module) if full else 10
 
         def paint(draw, _image, y):
             left = (WIDTH - side) // 2
             for r, row in enumerate(rows):
                 for c, dark in enumerate(row):
                     if dark:
-                        draw.rectangle((left + c * module, y + 10 + r * module, left + (c + 1) * module - 1, y + 10 + (r + 1) * module - 1), fill=0)
-        self._add(side + 20, paint)
+                        draw.rectangle((left + c * module, y + white + r * module, left + (c + 1) * module - 1, y + white + (r + 1) * module - 1), fill=0)
+        self._add(side + 2 * white, paint)
         return self.text(caption, 12, align='center') if caption else self
 
     def picture(self, picture: Image.Image) -> 'Strip':
@@ -356,6 +361,8 @@ def _selftest() -> None:
     assert long_value.image().height > Strip().pair('a', 'b', 16).image().height
     try:
         assert Strip().qr('geo:10.00000,20.00000', 'Open in the maps of a phone').image().height > 120
+        wide = ImageChops.invert(Strip().qr('https://example.org/' + 'x' * 90, full=True).image().convert('L')).getbbox()
+        assert WIDTH * 0.85 < wide[2] - wide[0] <= INNER, wide
     except ImportError:
         pass    # a machine without the qrcode package: the code is checked where the service runs
     print('print_render: ok')

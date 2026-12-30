@@ -1,5 +1,6 @@
 import type { IconName } from '../../components/Icon'
-import type { Label } from '../../lib/api'
+import { api, type Label } from '../../lib/api'
+import { clockTime } from '../../lib/format'
 
 import { columns } from './blocks/columns'
 import { image } from './blocks/image'
@@ -7,6 +8,7 @@ import { list } from './blocks/list'
 import { line } from './blocks/line'
 import { map } from './blocks/map'
 import { qr } from './blocks/qr'
+import { placeWords, WHERE } from './blocks/qrText'
 import { space } from './blocks/space'
 import { text, today } from './blocks/text'
 import { EMPTY } from './model'
@@ -14,6 +16,26 @@ import type { BlockContext } from './plugin'
 
 /** A label with nothing on it but a line to type into: what the page opens with. */
 export const blank = (): Label => ({ ...EMPTY, blocks: [text('')] })
+
+/** s: a position of the GPS older than this may be of another place, and is not put on a label */
+const HERE_FRESH_S = 15 * 60
+
+/** Where the uConsole is, when its GPS knew it a short while ago. The GPS is not woken for this: that takes up to 90 s. */
+const here = async (): Promise<{ lat: string; lon: string } | undefined> => {
+    try {
+        // a hub that is slow to answer does not hold the label up
+        const answer = await Promise.race([api.location.get(), new Promise<undefined>((resolve) => setTimeout(resolve, 2000))])
+        if (!answer) {
+            return undefined
+        }
+        const { saved, gps } = answer
+        const since = Date.now() / 1000 - HERE_FRESH_S
+        const at = gps.fix && gps.fix.received > since ? gps.fix : saved?.source === 'gps' && saved.time > since ? saved : undefined
+        return at && { lat: at.lat.toFixed(5), lon: at.lon.toFixed(5) }
+    } catch {
+        return undefined
+    }
+}
 
 export interface Template {
     key: string
@@ -120,6 +142,19 @@ export const TEMPLATES: Template[] = [
         icon: 'bookmark',
         hint: 'A box, a jar, a cable: a name and the date',
         make: () => ({ ...EMPTY, frame: 'double', blocks: [text('CONTENTS', { size: 'fit', bold: true }), line(), text(today(), { size: 16 })] })
+    },
+    {
+        key: 'stone',
+        name: 'Stone',
+        icon: 'gem',
+        hint: 'Where and when it was found, with a code of the place',
+        // no map block here: for its ground the hub may ask the internet, with nobody looking at a map
+        make: async () => {
+            const at = await here()
+            // the empty line is a small gap on paper
+            const caption = `${WHERE}\n\n${today()}, ${clockTime(Date.now() / 1000)}\n${placeWords(at ?? {})}`
+            return { ...EMPTY, frame: 'round', blocks: [qr('geo', at, { side: 'beside', module: 4, caption })] }
+        }
     },
     {
         key: 'note',

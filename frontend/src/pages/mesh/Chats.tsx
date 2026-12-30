@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useId, useLay
 
 import { EmojiPicker } from '../../components/EmojiPicker'
 import { Icon } from '../../components/Icon'
+import { PrintButton } from '../../components/PrintButton'
 import { Qr } from '../../components/Qr'
 import { Badge, Button, Dialog, Empty, ErrorLine, Field, useConfirm, useToast } from '../../components/ui'
 import { api, type MeshChannel, type MeshConversation, type MeshMessage, type MeshStatus } from '../../lib/api'
@@ -365,8 +366,10 @@ export const ShareDialog: React.FC<{
     title: string
     url: string
     note: string
+    /** The channel shared, by its index: it can be printed. Without it (the whole node) there is no Print button. */
+    channel?: { index: number; name: string }
     onClose: () => void
-}> = ({ title, url, note, onClose }) => {
+}> = ({ title, url, note, channel, onClose }) => {
     const toast = useToast()
     return (
         <Dialog
@@ -396,6 +399,14 @@ export const ShareDialog: React.FC<{
                     >
                         Copy
                     </Button>
+                    {channel && (
+                        <PrintButton
+                            what={`cards/channel/${channel.index}`}
+                            title={`Channel ${channel.name}`}
+                        >
+                            Print
+                        </PrintButton>
+                    )}
                 </div>
             </div>
         </Dialog>
@@ -1481,6 +1492,7 @@ const Thread: React.FC<{
                 <ShareDialog
                     title={`Share ${channel.name}`}
                     url={channel.url}
+                    channel={channel}
                     note='Scan it with the Meshtastic app on another node: it adds this channel with its key.'
                     onClose={() => setDialog(undefined)}
                 />

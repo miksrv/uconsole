@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 1.3.0
+
+### Minor Changes
+
+- Labels: a place code has the same choice of a place as the map block: on a map, from the saved points, or typed; its map can also take the position of the uConsole from the GPS
+- Labels: a new beginning, Stone: where and when it was found, with a code of the place
+- Mesh: the Share window of a channel prints its name and QR code
+
+### Patch Changes
+
+- Labels: the lists of beginnings and of saved labels scroll, and no window is taller than the screen
+- Labels: the saved points are a list from the start, as wide as the fields under it
+- Labels: the coordinates and the name of the point written beside a place code change with the point
+- Labels: a place code with nothing in it yet prints an empty square instead of a code that reads as nothing
+- Labels: the buttons of the question about unsaved changes fit a phone
+
 ## 1.2.0
 
 ### Minor Changes
