@@ -476,6 +476,16 @@ def node(node_id: str) -> dict | None:
             'map': _part('map', lambda: map_at(row['lat'], row['lon'])) if placed else None}
 
 
+def channel(index: int) -> dict | None:
+    """A channel of the user's node: its name and the link that adds it, with its key, to another node."""
+    db = meshdb.connect()
+    try:
+        found = next((c for c in meshdb.get_state(db, 'channels', []) if c['index'] == index), None)
+    finally:
+        db.close()
+    return found and {**_head(), 'index': index, 'name': found['name'], 'url': found['url']}
+
+
 def aircraft(hex_id: str) -> dict | None:
     """An aircraft: what the offline database says of it, how it was received, the way of its last pass."""
     hex_id = hex_id.strip().lower()
@@ -613,4 +623,4 @@ def hazard(ident: str) -> dict | None:
 
 
 PRESETS = {'overall': overall, 'mesh': mesh, 'adsb': adsb, 'sensors': sensors, 'summary': summary}
-CARDS = {'node': node, 'aircraft': aircraft, 'sensor': sensor, 'point': point, 'track': track, 'sonde': sonde, 'hazard': hazard}
+CARDS = {'node': node, 'channel': channel, 'aircraft': aircraft, 'sensor': sensor, 'point': point, 'track': track, 'sonde': sonde, 'hazard': hazard}

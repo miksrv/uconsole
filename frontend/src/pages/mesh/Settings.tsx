@@ -810,6 +810,7 @@ const ChannelsPane: React.FC<{ config: MeshConfig; onSaved: () => void }> = ({ c
                 <ShareDialog
                     title={`Share ${sharing.name}`}
                     url={sharing.url}
+                    channel={sharing}
                     note='Scan it with the Meshtastic app on another node: it adds this channel with its key.'
                     onClose={() => setSharing(undefined)}
                 />

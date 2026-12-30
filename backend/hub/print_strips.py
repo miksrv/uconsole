@@ -324,6 +324,13 @@ def node(data: dict) -> Strip:
     return _foot(strip.gap(4), data)
 
 
+def channel(data: dict) -> Strip:
+    """To hang on a wall or hand over: the name, a code as wide as the paper and what to do with it, nothing else
+    (the user, 2026-12-29)."""
+    strip = Strip().title(plain(data['name']) or f"Channel {data['index']}", 34).gap(6)
+    return strip.qr(data['url'], 'Scan with the Meshtastic app to add this channel', full=True)
+
+
 def aircraft(data: dict) -> Strip:
     from . import print_map
     row, info = data['aircraft'], data.get('info') or {}
@@ -531,7 +538,7 @@ def event(data: dict) -> Strip:
 
 
 KINDS = {'event': event, 'overall': overall, 'mesh': mesh, 'adsb': adsb, 'sensors': sensors, 'summary': summary, 'track': track,
-         'node': node, 'aircraft': aircraft, 'sensor': sensor, 'point': point, 'sonde': sonde, 'hazard': hazard}
+         'node': node, 'channel': channel, 'aircraft': aircraft, 'sensor': sensor, 'point': point, 'sonde': sonde, 'hazard': hazard}
 
 
 def build(kind: str, data: dict) -> Strip:
@@ -595,6 +602,7 @@ def _selftest() -> None:
            'snr': -7.5, 'rssi': -110, 'packets': 400, 'day': 31, 'battery': 101, 'voltage': 4.1, 'at': None, 'km': None, 'map': None}
     spot = {**head, 'id': 5, 'name': 'A spring', 'note': 'Good water, a bench.', 'address': '1 Example Road, A town', 'at': [10.0, 20.0], 'map': None}
     try:
+        assert 400 < build('channel', {**head, 'index': 1, 'name': 'Friends \U0001F680', 'url': 'https://meshtastic.org/e/?add=true#' + 'A' * 70}).image().height < 600
         assert build('node', far).image().height < build('node', {**far, 'at': [10.0, 20.0], 'km': 12.3, 'alt': 310}).image().height - 300
         assert build('point', spot).image().height > 450
     except ImportError:

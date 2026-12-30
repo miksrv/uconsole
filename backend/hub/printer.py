@@ -283,7 +283,7 @@ async def check() -> dict:
 
 async def _strip(kind: str, ident: str | None = None, hours: float | None = None) -> dict:
     """What the print service is to draw: a preset (`ident` None: summary, overall, mesh...) or the card of one
-    thing (a track, a mesh node, an aircraft, a sensor, a point, a sonde, a hazard)."""
+    thing (a track, a mesh node, a mesh channel, an aircraft, a sensor, a point, a sonde, a hazard)."""
     ready()
     try:
         if ident is None:
