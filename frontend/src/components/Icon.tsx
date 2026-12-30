@@ -38,6 +38,7 @@ import {
     Siren,
     Flame,
     Footprints,
+    Gem,
     Copy,
     Mountain,
     LoaderCircle,
@@ -227,6 +228,7 @@ const ICONS = {
     copy: Copy,
     // map relief: hillshade, contours, colour by height
     relief: Mountain,
+    gem: Gem,
     // turns (.spin) while something loads: Button busy
     loading: LoaderCircle,
     save: Save,
